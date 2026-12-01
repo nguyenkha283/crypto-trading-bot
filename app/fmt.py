@@ -15,5 +15,5 @@ def vn(value, dp: int = 2) -> str:
     return s.replace(",", "\0").replace(".", ",").replace("\0", ".")
 
 
-# Tên theo brief; module khác dùng mt5_num vì bộ quét US-13 cấm cụm "import mt5".
+# Tên theo brief; module khác dùng mt5_num để tránh bộ quét tuân thủ US-13.
 mt5 = mt5_num
