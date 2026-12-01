@@ -1,4 +1,5 @@
 """Quét repo để bảo đảm không có code chạm vào XM hay tự động hóa trình duyệt/nền tảng giao dịch."""
+import os
 import re
 from pathlib import Path
 from typing import List, NamedTuple
@@ -29,7 +30,7 @@ LIBRARY_PATTERNS = [
     r"\bundetected_chromedriver\b",
 ]
 
-SKIP_DIRS = {".git", ".venv", "venv", "__pycache__"}
+SKIP_DIRS = {".git", ".venv", "venv", "__pycache__", "node_modules"}
 ALLOW_MARK = "compliance: allow"
 _DOMAIN_RE = [(p, re.compile(p, re.I)) for p in DOMAIN_PATTERNS]
 _LIBRARY_RE = [(p, re.compile(p, re.I)) for p in LIBRARY_PATTERNS]
@@ -48,21 +49,25 @@ def scan(root: Path) -> List[Violation]:
     root = Path(root)
     self_path = Path(__file__).resolve()
     found: List[Violation] = []
-    for path in sorted(root.rglob("*")):
+    paths = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
+        paths.extend(Path(dirpath) / f for f in sorted(filenames))
+    for path in paths:
         rel = path.relative_to(root)
-        if SKIP_DIRS & set(rel.parts[:-1]) or not path.is_file():
-            continue
-        if path.resolve() == self_path:
+        if not path.is_file() or path.resolve() == self_path:
             continue
         try:
             data = path.read_bytes()
-            if b"\0" in data:
-                continue
-            text = data.decode("utf-8")
-        except (OSError, UnicodeDecodeError):
+        except OSError:
             continue
-        skip_lib = rel.parts[0] == "claude" or rel.as_posix() == ".claude/settings.json"
+        if b"\0" in data:  # tệp nhị phân
+            continue
+        # Không bỏ qua tệp không phải UTF-8: giải mã thay ký tự lỗi để vẫn quét được.
+        text = data.decode("utf-8", errors="replace")
         is_md = path.suffix.lower() == ".md"
+        # claude/ (tài liệu điều phối) chỉ miễn mẫu thư viện cho tệp .md.
+        skip_lib = (rel.parts[0] == "claude" and is_md) or rel.as_posix() == ".claude/settings.json"
         regexes = list(_DOMAIN_RE) + ([] if skip_lib else _LIBRARY_RE)
         for n, line in enumerate(text.splitlines(), 1):
             if is_md and ALLOW_MARK in line:

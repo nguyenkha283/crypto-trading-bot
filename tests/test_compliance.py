@@ -114,3 +114,19 @@ def test_mcp_json_allow_list_fails_on_unknown_server(tmp_path):
     assert mcp_violations(p) == ["evil"]
     p = write(tmp_path, ".mcp.json", json.dumps({"mcpServers": {"tradingview": {}}}))
     assert mcp_violations(p) == []
+
+
+def test_non_utf8_text_is_still_scanned(tmp_path):
+    bad = "# caf\xe9\n" + "import " + "sele" + "nium\n"
+    (tmp_path / "latin.py").write_bytes(bad.encode("latin-1"))
+    found = scan(tmp_path)
+    assert [(str(v.file), v.line) for v in found] == [("latin.py", 2)]
+
+
+def test_claude_dir_exemption_only_for_md(tmp_path):
+    (tmp_path / "claude").mkdir()
+    lib = "import " + "pyauto" + "gui\n"
+    (tmp_path / "claude" / "note.md").write_text(lib)
+    (tmp_path / "claude" / "tool.py").write_text(lib)
+    found = scan(tmp_path)
+    assert [v.file.as_posix() for v in found] == ["claude/tool.py"]
