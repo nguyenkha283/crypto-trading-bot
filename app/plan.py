@@ -1,0 +1,236 @@
+"""Kế hoạch lệnh (US-03): ghép phân tích (US-02) với tính lot (US-04). Thuần Python, Decimal.
+
+Giá entry/sl/tp/xm_price là giá BÁN (bid) của XM. `now` được truyền vào để test.
+Thứ tự xử lý, dừng ở luật đầu tiên bị vi phạm:
+mã -> lệch giá -> logic mức -> loại lệnh -> R:R -> lot (risk.calc_lot) -> biên < 30% -> hạn hiệu lực.
+"""
+from __future__ import annotations
+
+import datetime as _dt
+from dataclasses import dataclass, field
+from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal, localcontext
+from pathlib import Path
+from typing import List, Optional
+
+import yaml
+
+from . import codes, price_check
+from .fmt import floor_dp, mt5_num, vn
+from .instruments import InstrumentsConfig, load_config
+from .risk import RiskResult, calc_lot
+
+D = Decimal
+MIN_RR = D("1.5")
+TIME_CONFIG_PATH = Path(__file__).resolve().parent.parent / "config" / "xm_server_time.yaml"
+VN_TZ = _dt.timezone(_dt.timedelta(hours=7))
+MAX_ABS = D("1e9")
+
+
+@dataclass
+class PlanResult:
+    ok: bool
+    reason_code: str
+    message: str
+    warnings: List[str] = field(default_factory=list)
+    plan: Optional[dict] = None
+    risk: Optional[RiskResult] = None
+
+
+def _nth_sunday(year: int, month: int, n: int) -> _dt.date:
+    d = _dt.date(year, month, 1)
+    first = d + _dt.timedelta(days=(6 - d.weekday()) % 7)
+    return first + _dt.timedelta(weeks=n - 1)
+
+
+def load_time_config(path=None) -> dict:
+    with open(path or TIME_CONFIG_PATH, encoding="utf-8") as fh:
+        c = yaml.safe_load(fh)
+    for k in ("verified", "winter_offset_hours", "summer_offset_hours"):
+        if not isinstance(c, dict) or k not in c:
+            raise ValueError(f"xm_server_time.yaml: thiếu trường {k}")
+    return c
+
+
+def server_offset_hours(t_utc: _dt.datetime, tcfg: dict) -> int:
+    """GMT+2 mùa đông, GMT+3 từ Chủ nhật thứ 2 tháng 3 đến Chủ nhật đầu tháng 11 (xấp xỉ, 00:00 UTC)."""
+    y = t_utc.year
+    start = _dt.datetime.combine(_nth_sunday(y, 3, 2), _dt.time(), tzinfo=_dt.timezone.utc)
+    end = _dt.datetime.combine(_nth_sunday(y, 11, 1), _dt.time(), tzinfo=_dt.timezone.utc)
+    return int(tcfg["summer_offset_hours"] if start <= t_utc < end else tcfg["winter_offset_hours"])
+
+
+def _fmt_time(t: _dt.datetime) -> str:
+    return t.strftime("%H:%M %d/%m")
+
+
+def sl_offset(symbol, side, level, atr_h1, config: Optional[InstrumentsConfig] = None) -> dict:
+    """SL ngoài mức cản `level` thêm max(spread, 0,5 x ATR H1); làm tròn về phía xa giá (an toàn)."""
+    cfg = config or load_config()
+    sym = str(symbol).upper()
+    inst = cfg.instruments.get(sym)
+    if inst is None:
+        raise price_check.UnsupportedSymbol(f"mã {sym!r} không có trong config/instruments.yaml")
+    if side not in ("buy", "sell"):
+        raise ValueError("side phải là buy hoặc sell")
+    level, atr = D(str(level)), D(str(atr_h1))
+    if not (level.is_finite() and atr.is_finite()) or level <= 0 or atr <= 0 or level > MAX_ABS or atr > MAX_ABS:
+        raise ValueError("level và atr_h1 phải là số hữu hạn > 0")
+    off = max(inst.spread_ref, D("0.5") * atr)
+    q = D(1).scaleb(-inst.digits)
+    if side == "buy":
+        sl = (level - off).quantize(q, rounding=ROUND_FLOOR)
+    else:
+        sl = (level + off).quantize(q, rounding=ROUND_CEILING)
+    return {"symbol": sym, "side": side, "level": level, "atr_h1": atr, "spread": inst.spread_ref,
+            "offset": off, "sl": sl, "sl_mt5": mt5_num(sl, inst.digits), "digits": inst.digits}
+
+
+def _refuse(code, msg, warnings=(), risk=None) -> PlanResult:
+    return PlanResult(False, code, msg, list(warnings), None, risk)
+
+
+def plan(symbol, side, entry, sl, tp, tv_price, xm_price, equity, peak, *, open_risk=0,
+         free_margin=None, valid_hours=4, order="auto", allow_low_buffer=False,
+         now: Optional[_dt.datetime] = None, config: Optional[InstrumentsConfig] = None,
+         time_config: Optional[dict] = None) -> PlanResult:
+    with localcontext() as ctx:
+        ctx.prec = 40
+        return _plan(symbol, side, entry, sl, tp, tv_price, xm_price, equity, peak, open_risk,
+                     free_margin, valid_hours, order, allow_low_buffer, now, config, time_config)
+
+
+def _plan(symbol, side, entry, sl, tp, tv_price, xm_price, equity, peak, open_risk, free_margin,
+          valid_hours, order, allow_low_buffer, now, config, time_config) -> PlanResult:
+    cfg = config or load_config()
+    sym = str(symbol).strip().upper()
+    side = str(side).strip().lower()
+    order = str(order).strip().lower()
+    if side not in ("buy", "sell"):
+        raise ValueError("side phải là buy hoặc sell")
+    if order not in ("auto", "market"):
+        raise ValueError("order phải là auto hoặc market")
+    nums = {"entry": entry, "sl": sl, "tp": tp, "tv_price": tv_price, "xm_price": xm_price}
+    for name, v in nums.items():
+        v = D(str(v))
+        if not v.is_finite() or v <= 0 or v > MAX_ABS:
+            raise ValueError(f"{name} phải là số hữu hạn > 0")
+        nums[name] = v
+    entry, sl, tp, tv, xm = (nums[k] for k in ("entry", "sl", "tp", "tv_price", "xm_price"))
+    hours = D(str(valid_hours))
+    if not hours.is_finite() or hours <= 0 or hours > 24 * 7:
+        raise ValueError("valid_hours phải trong khoảng (0; 168]")
+    now = now or _dt.datetime.now(_dt.timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=_dt.timezone.utc)
+
+    # 1. mã
+    inst = cfg.instruments.get(sym)
+    if inst is None:
+        return _refuse(codes.UNSUPPORTED_SYMBOL, f"Mã {sym} không hỗ trợ.")
+    spread = inst.spread_ref
+    warnings: List[str] = []
+
+    # 3. lệch giá TradingView so với XM
+    dv = price_check.deviation(sym, tv, xm, cfg)
+    shifted = False
+    if dv.level == price_check.REJECT:
+        return _refuse(codes.PRICE_DEVIATION,
+                       f"Giá XM lệch giá TradingView {vn(dv.dev_spreads, 1)} spread (> 3): dữ liệu lệch hoặc cũ, "
+                       "hỏi lại sau 1-2 phút.")
+    if dv.level == price_check.WARN:
+        shifted = True
+        warnings.append(codes.PRICE_DEVIATION)
+        entry, sl, tp = entry + dv.dev, sl + dv.dev, tp + dv.dev
+
+    # 4. logic mức
+    ok_levels = (sl < entry < tp) if side == "buy" else (tp < entry < sl)
+    if not ok_levels:
+        need = "SL < vào < TP" if side == "buy" else "TP < vào < SL"
+        return _refuse(codes.BAD_LEVELS, f"Lệnh {'mua' if side == 'buy' else 'bán'} cần {need}.", warnings)
+
+    # 5. loại lệnh (so với giá XM)
+    gap = entry - xm
+    if abs(gap) <= spread:
+        order_type = "MARKET"
+    elif order == "market":
+        return _refuse(codes.PRICE_DEVIATION,
+                       "Giá vào cách giá XM hơn 1 spread, không thể vào lệnh thị trường.", warnings)
+    elif side == "buy":
+        order_type = "BUY LIMIT" if gap < 0 else "BUY STOP"
+    else:
+        order_type = "SELL LIMIT" if gap > 0 else "SELL STOP"
+
+    # 6. R:R (so sánh bằng giá trị chính xác)
+    num = abs(tp - entry) - spread
+    den = abs(entry - sl) + spread
+    rr = num / den
+    rr_disp = vn(floor_dp(rr, 2), 2)
+    if num < MIN_RR * den:
+        return _refuse(codes.RR_TOO_LOW, f"R:R {rr_disp} thấp hơn 1,5: không đưa kế hoạch.", warnings)
+
+    # 7. lot
+    risk = calc_lot(sym, equity, peak, entry, sl, open_risk=open_risk, free_margin=free_margin, config=cfg)
+    if not risk.ok:
+        return _refuse(risk.reason_code, risk.message, warnings, risk)
+    warnings += [w for w in risk.warnings if w not in warnings]
+
+    # 8. biên < 30%
+    if risk.buffer_pct < 30:
+        if not allow_low_buffer:
+            warnings = [w for w in warnings if w != codes.BUFFER_LOW]
+            return _refuse(codes.BUFFER_LOW, "Biên còn dưới 30%: chỉ nên giảm hoặc đóng vị thế.",
+                           warnings, risk)
+
+    # 9. hạn hiệu lực
+    tcfg = time_config or load_time_config()
+    exp = now + _dt.timedelta(hours=float(hours))
+    exp_utc = exp.astimezone(_dt.timezone.utc)
+    off = server_offset_hours(exp_utc, tcfg)
+    exp_vn = exp_utc.astimezone(VN_TZ)
+    exp_srv = exp_utc.astimezone(_dt.timezone(_dt.timedelta(hours=off)))
+
+    digits = inst.digits
+    lot_dp = max(0, -inst.lot_step.as_tuple().exponent)
+    buffer_after = risk.buffer - risk.loss_at_sl
+    reason = risk.reason_code  # OK hoặc MARGIN_LIMITED (vẫn ok=true)
+    p = {
+        "symbol": sym, "side": side, "order_type": order_type,
+        "entry": entry, "sl": sl, "tp": tp,
+        "entry_mt5": mt5_num(entry, digits), "sl_mt5": mt5_num(sl, digits), "tp_mt5": mt5_num(tp, digits),
+        "lot": risk.lot, "lot_mt5": mt5_num(risk.lot, lot_dp),
+        "rr": rr, "rr_display": rr_disp,
+        "loss_at_sl": risk.loss_at_sl, "loss_pct_of_buffer": risk.loss_pct_of_buffer,
+        "buffer_after": buffer_after,
+        "deviation": dv.dev, "dev_spreads": dv.dev_spreads, "shifted": shifted,
+        "spread": spread, "valid_hours": hours,
+        "expires_vn": _fmt_time(exp_vn), "expires_server": _fmt_time(exp_srv),
+        "server_offset_hours": off, "server_time_verified": bool(tcfg["verified"]),
+    }
+    return PlanResult(True, reason, "Kế hoạch lệnh hợp lệ.", warnings, p, risk)
+
+
+def to_text(res: PlanResult) -> str:
+    """Khuôn trả lời của brief (chưa gồm DISCLAIMER; CLI thêm ở cuối)."""
+    if not res.ok:
+        return f"TỪ CHỐI [{res.reason_code}]: {res.message}"
+    p, r = res.plan, res.risk
+    L = [
+        f"KẾ HOẠCH LỆNH — {p['symbol']} (tên trên XM)",
+        f"Loại: {p['order_type']} · Hướng: {'MUA' if p['side'] == 'buy' else 'BÁN'}",
+        f"Vào: {p['entry_mt5']} · SL: {p['sl_mt5']} · TP: {p['tp_mt5']}",
+        f"Khối lượng: {p['lot_mt5']} lot · Lỗ nếu dính SL: {vn(r.loss_at_sl)} USD "
+        f"({vn(r.loss_pct_of_buffer, 1)}% biên) · R:R {p['rr_display']}",
+        f"Biên còn lại sau lệnh: {vn(floor_dp(p['buffer_after']))} USD",
+        f"Hiệu lực đến: {p['expires_vn']} giờ VN = {p['expires_server']} giờ máy chủ XM — quá giờ thì bỏ",
+        "Trước khi đặt: kiểm tra giá MUA/BÁN trên trang thi; lệch > 1 spread thì hỏi lại.",
+    ]
+    if p["shifted"]:
+        L.append(f"Cảnh báo: giá XM lệch giá TradingView {vn(p['dev_spreads'], 2)} spread; "
+                 f"đã dời vào/SL/TP thêm {p['deviation']} (PRICE_DEVIATION).")
+    if codes.MARGIN_LIMITED in res.warnings:
+        L.append("Cảnh báo: lot đã giảm cho vừa margin khả dụng (MARGIN_LIMITED).")
+    if codes.BUFFER_LOW in res.warnings:
+        L.append("Cảnh báo: biên còn dưới 30%, chỉ nên giảm hoặc đóng vị thế (BUFFER_LOW, đã ghi đè).")
+    if not p["server_time_verified"]:
+        L.append("Lưu ý: giờ máy chủ XM chưa xác nhận; đối chiếu đồng hồ trên trang thi.")
+    return "\n".join(L)

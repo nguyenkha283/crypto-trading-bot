@@ -89,6 +89,55 @@ In `lệch = giá XM − giá TV` = `deviation.dev` (giá) và `deviation.dev_sp
 `warnings` (1 đến 3 spread) thì đánh dấu cảnh báo. `ok` là false (hơn 3 spread) thì nói "dữ liệu lệch hoặc cũ,
 hỏi lại sau 1-2 phút" và **không đưa mức giá**.
 
+## Kế hoạch lệnh (khi người dùng hỏi "kế hoạch GOLD, equity …, đỉnh …, giá XM …")
+
+Chạy trước toàn bộ các bước 1-5 ở trên. Chỉ lập kế hoạch khi **tất cả** điều kiện sau đúng; một điều kiện sai thì
+nói rõ "không có kế hoạch" và lý do, **không gọi `plan`**:
+
+- Kết luận `conclude` là `TĂNG` (mua) hoặc `GIẢM` (bán). **`ĐỨNG NGOÀI` thì không có kế hoạch, không gọi `plan`.**
+- Thị trường không đóng; công cụ không lỗi; không có dữ liệu null/delayed (`atr.value`, `current_price`, mức giá).
+- Người dùng đã đưa equity, đỉnh equity và **giá BÁN (bid) XM hiện tại**. Thiếu giá XM thì hỏi lại một câu và dừng
+  (không đoán, không dùng giá TradingView thay); thiếu equity hoặc đỉnh cũng hỏi lại. Có thể hỏi thêm rủi ro đang mở (`--open-risk`) và margin khả dụng (`--free-margin`).
+
+Quy tắc chọn mức (viết sẵn, không tự nghĩ thêm):
+
+1. Vào = giá hiện tại (`price_data.current_price`, lệnh thị trường). Không tự chọn lệnh chờ.
+2. SL: lấy hỗ trợ gần nhất (mua) hoặc kháng cự gần nhất (bán) từ `levels`, rồi **để CLI tính**:
+   `uv run python -m app.cli sl-offset --symbol <MÃ> --side <buy|sell> --level <mức gần nhất> --atr-h1 <atr.value> --json`
+   và dùng `sl_offset.sl` làm SL (SL nằm ngoài mức cản thêm `max(spread, 0,5 x ATR H1)`). Không có mức cản gần nhất thì không có kế hoạch.
+3. TP: mức cản kế tiếp theo hướng lệnh (kháng cự cho mua, hỗ trợ cho bán), đã lọc bởi `levels`. Thử lần lượt các mức TP
+   từ gần đến xa bằng `plan`; mức nào bị `RR_TOO_LOW` thì thử mức kế. Không mức nào cho R:R >= 1,5 thì **không có kế hoạch**.
+4. Gọi:
+   `uv run python -m app.cli plan --symbol <MÃ> --side <buy|sell> --entry <vào> --sl <SL> --tp <TP> --tv-price <current_price> --xm-price <giá XM> --equity <equity> --peak <đỉnh> --json`
+   (thêm `--open-risk`, `--free-margin` nếu có). Chỉ thêm `--allow-low-buffer` khi người dùng tự yêu cầu ghi đè.
+
+Đọc kết quả: xét `ok` trước, rồi `reason_code`:
+
+| `ok` / `reason_code` | Việc cần làm |
+|---|---|
+| `true` / `OK` hoặc `MARGIN_LIMITED` | điền khuôn kế hoạch; `warnings` có gì thì ghi cảnh báo đó (`PRICE_DEVIATION`: đã dời mức, `MARGIN_LIMITED`, `BUFFER_LOW`) |
+| `false` / `RR_TOO_LOW` | thử TP kế tiếp; hết mức thì không có kế hoạch, nêu R:R trong `message` |
+| `false` / `PRICE_DEVIATION` | "dữ liệu lệch hoặc cũ, hỏi lại sau 1-2 phút", không đưa kế hoạch |
+| `false` / `BUFFER_LOW` | "biên dưới 30%, chỉ nên giảm hoặc đóng vị thế"; không đưa kế hoạch trừ khi người dùng ghi đè |
+| `false` / `BREACHED`, `BUDGET_EXHAUSTED`, `LOT_BELOW_MIN`, `BAD_LEVELS`, `UNSUPPORTED_SYMBOL` | nêu `message`, không đưa kế hoạch |
+| `false` / `BAD_INPUT`, `CONFIG_ERROR` | nêu lỗi, kiểm tra lại đầu vào; không đưa kế hoạch |
+
+Khuôn kế hoạch: điền **nguyên văn** từ `plan.entry_mt5`, `plan.sl_mt5`, `plan.tp_mt5`, `plan.lot_mt5` (kiểu MT5: dấu chấm, không
+phân tách hàng nghìn, gõ y nguyên vào trang thi), `plan.rr_display`, `plan.loss_at_sl`, `plan.loss_pct_of_buffer`,
+`plan.buffer_after`, `plan.expires_vn`, `plan.expires_server`, `plan.order_type`. Số tiền và % viết kiểu Việt (`43,40 USD`, `22,6%`).
+**Không tự nhẩm lot, R:R, SL hay giờ hết hạn.** Giờ máy chủ XM chưa xác nhận (`plan.server_time_verified` false): nhắc đối chiếu đồng hồ trên trang thi.
+
+```
+KẾ HOẠCH LỆNH — <MÃ> (tên trên XM)
+Loại: <order_type> · Hướng: MUA | BÁN
+Vào: <entry_mt5> · SL: <sl_mt5> · TP: <tp_mt5>
+Khối lượng: <lot_mt5> lot · Lỗ nếu dính SL: <loss_at_sl> USD (<loss_pct_of_buffer>% biên) · R:R <rr_display>
+Biên còn lại sau lệnh: <buffer_after> USD
+Hiệu lực đến: <expires_vn> giờ VN = <expires_server> giờ máy chủ XM — quá giờ thì bỏ
+Trước khi đặt: kiểm tra giá MUA/BÁN trên trang thi; lệch > 1 spread thì hỏi lại.
+Gợi ý — bạn tự quyết định và tự đặt lệnh trên trang thi.
+```
+
 ## Chống bịa số (bắt buộc)
 
 Công cụ lỗi, không có dữ liệu, mã sai hoặc không tìm thấy, thiếu `bias` hay `atr.value`, MCP không chạy,
