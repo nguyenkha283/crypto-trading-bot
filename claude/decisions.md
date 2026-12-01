@@ -4,6 +4,8 @@ Mới nhất ở trên. Mỗi dòng: ngày · quyết định · lý do.
 
 | Ngày | Quyết định | Lý do / ghi chú |
 |---|---|---|
+| 2026-12-01 | **Giai đoạn 2 xong.** US-03 merge (PR #5): review cuối Opus ĐẠT 7/7 AC + review cả 4 story, fuzz 20.000 ca không lệch lot/trần; pytest cuối trên `main` 154 passed (3.10, 3.12). Báo cáo: `claude/reports/MVP-build.md` | Autopilot 2.4 |
+| 2026-12-01 | US-03: thêm lệnh `sl-offset` (SL = mức ∓ max(spread, 0,5×ATR H1)); vào/SL/TP làm tròn theo `digits` trước khi tính (SL ra xa, TP về phía entry); giờ máy chủ XM GMT+2/+3 xấp xỉ theo lịch giờ hè Mỹ, `config/xm_server_time.yaml` `verified: false` — cổng trước 3.1 | Review US-03 |
 | 2026-12-01 | **US-02 merge** (PR #4): review Opus vòng 1 KHÔNG ĐẠT (dữ liệu cũ 6 giờ âm thầm, nhãn real-time giả), vòng 2 ĐẠT 7/7 AC; pytest 104 passed trên 3.10 và 3.12 | Autopilot 2.3 |
 | 2026-12-01 | AC4 US-02 lệch brief: tradingview-mcp 0.8.1 **không** có `delayed`/`data_age_seconds` (mục 2.2 review S1 không đúng với bản này), `timestamp` luôn là chuỗi "real-time". Quyết định: `.mcp.json` đặt `TRADINGVIEW_MCP_STALE_TTL=0` (tắt đệm cũ tới 6 giờ); skill ghi "lấy lúc = giờ gọi công cụ, độ trễ: không rõ"; phát hiện dữ liệu cũ bằng `deviation` với giá bid XM (bắt buộc ở US-03) | Review US-02 |
 | 2026-12-01 | Skill gọi CLI bằng `uv run python -m app.cli …` (Claude Code không kích hoạt venv); README Windows: `uv venv` + `uv pip install -r requirements.txt` | Review US-02 |
