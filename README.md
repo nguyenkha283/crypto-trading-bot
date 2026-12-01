@@ -5,7 +5,7 @@ Bot **chỉ gợi ý**; mọi lệnh do người dùng tự đặt bằng tay tr
 đọc hay đặt lệnh trên XM.
 
 - User stories: https://claude.ai/artifact/DkfRptxQ98bN2bwpfQeM6u
-- Cách làm việc giữa các phiên Claude: tài liệu `claude/00-to-chuc-phien-chat.md` trong project "XM Trading"
+- Cách làm việc giữa các phiên Claude: `claude/00-to-chuc-phien-chat.md`; lộ trình: `claude/01-lo-trinh-mvp.md`; quyết định: `claude/decisions.md`
 
 ## Trạng thái
 
