@@ -12,6 +12,24 @@ Bot **chỉ gợi ý**; mọi lệnh do người dùng tự đặt bằng tay tr
 Repo vừa được dọn: code bot crypto cũ đã xóa, chỉ giữ phần tự động deploy lên Oracle.
 Code bot mới sẽ được thêm theo từng user story.
 
+## Dùng trên Windows (phân tích bằng Claude Code)
+
+Phần này dành cho máy Windows của người dùng (phiên cloud không chạy được máy chủ TradingView).
+
+1. Cài Python 3.12 từ python.org, tick **Add python.exe to PATH** khi cài.
+2. Cài uv, mở PowerShell và chạy:
+   `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`
+3. Tải repo: `git clone https://github.com/nguyenkha283/crypto-trading-bot` rồi `cd crypto-trading-bot`.
+4. Tạo môi trường và cài thư viện: `uv venv`, sau đó `uv pip install -r requirements.txt`.
+5. Mở Claude Code tại thư mục repo. Lần đầu Claude Code hỏi có duyệt máy chủ MCP của dự án
+   `tradingview` (khai báo trong `.mcp.json`, ghim bản 0.8.1) thì chọn đồng ý.
+6. Hỏi thử: "phân tích GOLD", "phân tích EURUSD", "phân tích USDJPY". Kỹ năng `xm-analyst`
+   (`.claude/skills/xm-analyst/SKILL.md`) sẽ lấy dữ liệu TradingView, gọi `python -m app.cli` để kết luận
+   và lọc mức giá, rồi trả lời theo khuôn cố định. Có giá XM (giá bán) thì thêm vào câu hỏi để kiểm lệch giá.
+
+Các lệnh CLI dùng được riêng: `python -m app.cli conclude|levels|market|deviation|risk ... --json`.
+Bot chỉ gợi ý; bạn tự đặt lệnh trên trang thi.
+
 ## Deploy lên Oracle
 
 Đẩy code lên `main` → GitHub Actions SSH vào máy Oracle, đồng bộ code và chạy

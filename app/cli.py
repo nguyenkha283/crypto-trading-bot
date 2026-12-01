@@ -4,11 +4,13 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from datetime import datetime, timedelta, timezone
 from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal, InvalidOperation
 
 from . import DISCLAIMER, codes
+from . import analysis, price_check, session
 from .fmt import mt5_num, vn
-from .instruments import InstrumentConfigError
+from .instruments import InstrumentConfigError, load_config
 from .risk import RiskResult, calc_lot
 
 RISK_HELP = """\
@@ -40,6 +42,21 @@ def _dec(s: str) -> Decimal:
     return d
 
 
+def _levels(s: str):
+    parts = [x.strip() for x in s.split(",") if x.strip()]
+    if not parts:
+        raise argparse.ArgumentTypeError("danh sách mức giá rỗng")
+    return [_dec(x) for x in parts]
+
+
+def _iso(s: str) -> datetime:
+    try:
+        t = datetime.fromisoformat(s.strip().replace("Z", "+00:00"))
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"không phải thời gian ISO 8601: {s!r}")
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = _Parser(prog="python -m app.cli", description="Công cụ tính toán của bot (chỉ gợi ý).")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -60,6 +77,24 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--spread", type=_dec, default=None,
                    help="đơn vị giá; đệm bảo thủ cộng vào lỗ/lot (mặc định spread_ref của mã)")
     r.add_argument("--json", action="store_true", help="in JSON theo hợp đồng schema_version 1")
+
+    trend = ("up", "down", "flat")
+    c = sub.add_parser("conclude", help="Kết luận đa khung từ xu hướng H4/H1/M15")
+    for tf in ("h4", "h1", "m15"):
+        c.add_argument(f"--{tf}", choices=trend, required=True)
+    lv = sub.add_parser("levels", help="Lọc hỗ trợ/kháng cự theo 2 x ATR H1")
+    lv.add_argument("--price", type=_dec, required=True)
+    lv.add_argument("--atr-h1", type=_dec, required=True)
+    lv.add_argument("--levels", type=_levels, required=True, help="các mức cách nhau bằng dấu phẩy")
+    m = sub.add_parser("market", help="Thị trường đang mở hay đóng (xấp xỉ)")
+    m.add_argument("--symbol", required=True)
+    m.add_argument("--now", type=_iso, default=None, help="ISO 8601 (mặc định: bây giờ, UTC)")
+    d = sub.add_parser("deviation", help="Lệch giá XM (bid) so với giá TradingView")
+    d.add_argument("--symbol", required=True)
+    d.add_argument("--tv-price", type=_dec, required=True)
+    d.add_argument("--xm-price", type=_dec, required=True, help="giá bán (bid) trên XM")
+    for sp in (c, lv, m, d):
+        sp.add_argument("--json", action="store_true", help="in JSON theo hợp đồng schema_version 1")
     return p
 
 
@@ -132,17 +167,96 @@ def to_text(res: RiskResult) -> str:
     return "\n".join(L)
 
 
-def _err_json(code: str, msg: str) -> dict:
+def _err_json(code: str, msg: str, key: str = "risk") -> dict:
     return {"schema_version": codes.SCHEMA_VERSION, "ok": False, "reason_code": code,
-            "message": msg, "warnings": [], "disclaimer": DISCLAIMER, "risk": None}
+            "message": msg, "warnings": [], "disclaimer": DISCLAIMER, key: None}
 
 
-def _fail(code: str, msg: str, want_json: bool) -> int:
+def _fail(code: str, msg: str, want_json: bool, key: str = "risk", exit_code: int = 1) -> int:
     if want_json:
-        print(json.dumps(_err_json(code, msg), ensure_ascii=False, indent=2))
+        print(json.dumps(_err_json(code, msg, key), ensure_ascii=False, indent=2))
     else:
         print(f"Lỗi [{code}]: {msg}", file=sys.stderr)
-    return 1  # mã 2 chỉ dành cho "bị từ chối"
+    return exit_code  # mã 2 chỉ dành cho "bị từ chối"
+
+
+NEW_CMDS = ("conclude", "levels", "market", "deviation")
+MAX_ABS = Decimal("1e12")
+
+
+def _envelope(key: str, ok: bool, code: str, msg: str, warnings, payload: dict) -> dict:
+    return {"schema_version": codes.SCHEMA_VERSION, "ok": ok, "reason_code": code, "message": msg,
+            "warnings": list(warnings), "disclaimer": DISCLAIMER, key: payload}
+
+
+def _emit(j: dict, text: str, want_json: bool) -> None:
+    print(json.dumps(j, ensure_ascii=False, indent=2) if want_json else text + "\n" + DISCLAIMER)
+
+
+def _vn_time(t: datetime) -> str:
+    return t.astimezone(timezone(timedelta(hours=7))).strftime("%H:%M %d/%m")
+
+
+def _run_new(a) -> int:
+    key, js = a.cmd, a.json
+    try:
+        if key == "conclude":
+            res = analysis.conclude(a.h4, a.h1, a.m15)
+            payload = {"h4": a.h4, "h1": a.h1, "m15": a.m15, "conclusion": res}
+            _emit(_envelope(key, True, codes.OK, f"Kết luận: {res}", [], payload),
+                  f"Kết luận: {res} (H4 {a.h4}, H1 {a.h1}, M15 {a.m15})", js)
+            return 0
+        if key == "levels":
+            if abs(a.price) > MAX_ABS or abs(a.atr_h1) > MAX_ABS or any(abs(x) > MAX_ABS for x in a.levels):
+                raise ValueError("giá trị quá lớn")
+            sup, res = analysis.filter_levels(a.price, a.levels, a.atr_h1)
+            maxd = analysis.ATR_MULT * a.atr_h1
+            payload = {"price": float(a.price), "atr_h1": float(a.atr_h1), "max_distance": float(maxd),
+                       "supports": [float(x) for x in sup], "resistances": [float(x) for x in res]}
+            warns = []
+            msg = "Đã lọc mức giá cách giá <= 2 x ATR H1."
+            if not sup and not res:
+                msg = "Không còn mức nào trong 2 x ATR H1: không đưa mức giá."
+            fmt = lambda xs: ", ".join(mt5_num(x, max(0, -x.as_tuple().exponent)) for x in xs) or "không có"
+            _emit(_envelope(key, True, codes.OK, msg, warns, payload),
+                  f"Hỗ trợ: {fmt(sup)} · Kháng cự: {fmt(res)}\n{msg}", js)
+            return 0
+        cfg = load_config()
+        if a.symbol not in cfg.instruments:
+            return _fail(codes.UNSUPPORTED_SYMBOL, f"Mã không hỗ trợ: {a.symbol!r}", js, key, 2)
+        if key == "market":
+            now = a.now or datetime.now(timezone.utc)
+            st = session.market_status(a.symbol, now)
+            inst = cfg.instruments[a.symbol]
+            payload = {"symbol": a.symbol, "status": st, "now_utc": now.astimezone(timezone.utc).isoformat(),
+                       "now_vn": _vn_time(now), "tv_symbol": inst.tv_symbol, "tv_exchange": inst.tv_exchange,
+                       "note": session.NOTE}
+            msg = "Thị trường đang mở." if st == session.OPEN else "Thị trường đang đóng."
+            _emit(_envelope(key, True, codes.OK, msg, [], payload),
+                  f"{a.symbol}: {st} · {payload['now_vn']} (giờ VN)\n{msg} {session.NOTE}", js)
+            return 0
+        # deviation
+        if abs(a.tv_price) > MAX_ABS or abs(a.xm_price) > MAX_ABS:
+            raise ValueError("giá trị quá lớn")
+        dv = price_check.deviation(a.symbol, a.tv_price, a.xm_price, cfg)
+    except price_check.UnsupportedSymbol as e:
+        return _fail(codes.UNSUPPORTED_SYMBOL, str(e), js, key, 2)
+    except (InstrumentConfigError, OSError) as e:
+        return _fail(codes.CONFIG_ERROR, f"Lỗi cấu hình: {e}", js, key)
+    except ValueError as e:
+        return _fail(codes.BAD_INPUT, f"Đầu vào không hợp lệ: {e}", js, key)
+    payload = {"symbol": dv.symbol, "tv_price": float(dv.tv_price), "xm_price": float(dv.xm_price),
+               "dev": float(dv.dev), "spread_ref": float(dv.spread_ref),
+               "dev_spreads": float(dv.dev_spreads.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
+               "level": dv.level}
+    ok = dv.level != price_check.REJECT
+    warns = [codes.PRICE_DEVIATION] if dv.level == price_check.WARN else []
+    msg = {price_check.OK: "Lệch giá bình thường.",
+           price_check.WARN: "Lệch giá 1-3 spread: cảnh báo.",
+           price_check.REJECT: "Lệch giá > 3 spread: dữ liệu lệch hoặc cũ, hỏi lại sau 1-2 phút."}[dv.level]
+    text = (f"lệch = giá XM - giá TV = {dv.dev} ({payload['dev_spreads']} spread) · mức {dv.level}\n{msg}")
+    _emit(_envelope(key, ok, price_check.reason_for(dv.level), msg, warns, payload), text, js)
+    return 0 if ok else 2
 
 
 def main(argv=None) -> int:
@@ -151,7 +265,10 @@ def main(argv=None) -> int:
     try:
         a = build_parser().parse_args(args)
     except ArgError as e:
-        return _fail(codes.BAD_INPUT, f"Tham số không hợp lệ: {e}", want_json)
+        key = args[0] if args and args[0] in NEW_CMDS else "risk"
+        return _fail(codes.BAD_INPUT, f"Tham số không hợp lệ: {e}", want_json, key)
+    if a.cmd in NEW_CMDS:
+        return _run_new(a)
     h = Decimal(100)
     try:
         res = calc_lot(a.symbol, a.equity, a.peak, a.entry, a.sl, open_risk=a.open_risk,
