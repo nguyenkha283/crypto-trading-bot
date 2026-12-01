@@ -1,0 +1,67 @@
+# Cổng trước bước 3.1: đối chiếu Specification từng mã trên tài khoản thi, điền lại, đổi `verified: true` và ngày đối chiếu.
+account_type: Standard
+verified: false
+verified_on: null
+
+# spread_ref tính bằng ĐƠN VỊ GIÁ (không phải pip). Giá entry/sl là giá bán (bid).
+symbols:
+  GOLD:
+    quote_type: XXXUSD
+    contract_size: 100
+    lot_step: 0.01
+    min_lot: 0.01
+    digits: 2
+    spread_ref: 0.55
+    spread_verified: true
+    tv_symbol: GOLD
+    tv_exchange: TVC
+  EURUSD:
+    quote_type: XXXUSD
+    contract_size: 100000
+    lot_step: 0.01
+    min_lot: 0.01
+    digits: 5
+    spread_ref: 0.00019
+    spread_verified: true
+    tv_symbol: EURUSD
+    tv_exchange: FX_IDC
+  GBPUSD:
+    quote_type: XXXUSD
+    contract_size: 100000
+    lot_step: 0.01
+    min_lot: 0.01
+    digits: 5
+    spread_ref: 0.00023   # ước lượng
+    spread_verified: false
+    tv_symbol: GBPUSD
+    tv_exchange: FX_IDC
+  USDJPY:
+    quote_type: USDXXX
+    contract_size: 100000
+    lot_step: 0.01
+    min_lot: 0.01
+    digits: 3
+    spread_ref: 0.020     # ước lượng
+    spread_verified: false
+    tv_symbol: USDJPY
+    tv_exchange: FX_IDC
+  AUDUSD:
+    quote_type: XXXUSD
+    contract_size: 100000
+    lot_step: 0.01
+    min_lot: 0.01
+    digits: 5
+    spread_ref: 0.00019   # ước lượng
+    spread_verified: false
+    tv_symbol: AUDUSD
+    tv_exchange: FX_IDC
+  EURGBP:
+    quote_type: CROSS     # loại chéo: chưa hỗ trợ, dùng để test UNSUPPORTED_SYMBOL
+    contract_size: 100000
+    lot_step: 0.01
+    min_lot: 0.01
+    digits: 5
+    spread_ref: 0.00020   # ước lượng
+    spread_verified: false
+    tv_symbol: EURGBP
+    tv_exchange: FX_IDC
