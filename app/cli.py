@@ -270,7 +270,8 @@ def _run_new(a) -> int:
     except ValueError as e:
         return _fail(codes.BAD_INPUT, f"Đầu vào không hợp lệ: {e}", js, key)
     payload = {"symbol": dv.symbol, "tv_price": float(dv.tv_price), "xm_price": float(dv.xm_price),
-               "dev": float(dv.dev), "spread_ref": float(dv.spread_ref),
+               "dev": float(dv.dev), "dev_mt5": mt5_num(dv.dev, cfg.instruments[dv.symbol].digits),
+               "spread_ref": float(dv.spread_ref),
                "dev_spreads": float(dv.dev_spreads.quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)),
                "level": dv.level}
     ok = dv.level != price_check.REJECT
@@ -321,7 +322,7 @@ def _run_plan(a) -> int:
             "rr_display": p["rr_display"],
             "loss_at_sl": r["loss_at_sl"], "loss_pct_of_buffer": r["loss_pct_of_buffer"],
             "buffer_after": _num(p["buffer_after"], 2, down=True),
-            "deviation": float(p["deviation"]),
+            "deviation": float(p["deviation"]), "dev_mt5": p["dev_mt5"],
             "dev_spreads": _num(p["dev_spreads"], 3),
             "shifted": p["shifted"], "spread": float(p["spread"]), "valid_hours": float(p["valid_hours"]),
             "expires_vn": p["expires_vn"], "expires_server": p["expires_server"],
@@ -329,6 +330,9 @@ def _run_plan(a) -> int:
             "risk": r,
         }
     j = _envelope(key, res.ok, res.reason_code, res.message, res.warnings, payload)
+    if res.extra:
+        j["rr"] = {"rr": float(res.extra["rr"].quantize(Decimal("0.0001"), rounding=ROUND_FLOOR)),
+                   "rr_display": res.extra["rr_display"]}
     if payload is None and res.risk is not None:
         j["risk"] = to_json(res.risk)["risk"]
     if js:

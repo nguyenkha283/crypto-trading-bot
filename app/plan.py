@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import datetime as _dt
 from dataclasses import dataclass, field
-from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal, localcontext
+from decimal import ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_EVEN, Decimal, localcontext
 from pathlib import Path
 from typing import List, Optional
 
@@ -34,6 +34,7 @@ class PlanResult:
     warnings: List[str] = field(default_factory=list)
     plan: Optional[dict] = None
     risk: Optional[RiskResult] = None
+    extra: Optional[dict] = None  # vd. rr/rr_display khi RR_TOO_LOW
 
 
 def _nth_sunday(year: int, month: int, n: int) -> _dt.date:
@@ -125,7 +126,7 @@ def _plan(symbol, side, entry, sl, tp, tv_price, xm_price, equity, peak, open_ri
 
     # 1. mã
     inst = cfg.instruments.get(sym)
-    if inst is None:
+    if inst is None or inst.quote_type == "CROSS":
         return _refuse(codes.UNSUPPORTED_SYMBOL, f"Mã {sym} không hỗ trợ.")
     spread = inst.spread_ref
     warnings: List[str] = []
@@ -141,6 +142,14 @@ def _plan(symbol, side, entry, sl, tp, tv_price, xm_price, equity, peak, open_ri
         shifted = True
         warnings.append(codes.PRICE_DEVIATION)
         entry, sl, tp = entry + dv.dev, sl + dv.dev, tp + dv.dev
+
+    # làm tròn theo digits: SL ra xa vào, TP về phía vào, vào gần nhất; mọi tính toán dùng giá đã làm tròn
+    q = D(1).scaleb(-inst.digits)
+    entry = entry.quantize(q, rounding=ROUND_HALF_EVEN)
+    if side == "buy":
+        sl, tp = sl.quantize(q, rounding=ROUND_FLOOR), tp.quantize(q, rounding=ROUND_FLOOR)
+    else:
+        sl, tp = sl.quantize(q, rounding=ROUND_CEILING), tp.quantize(q, rounding=ROUND_CEILING)
 
     # 4. logic mức
     ok_levels = (sl < entry < tp) if side == "buy" else (tp < entry < sl)
@@ -166,7 +175,9 @@ def _plan(symbol, side, entry, sl, tp, tv_price, xm_price, equity, peak, open_ri
     rr = num / den
     rr_disp = vn(floor_dp(rr, 2), 2)
     if num < MIN_RR * den:
-        return _refuse(codes.RR_TOO_LOW, f"R:R {rr_disp} thấp hơn 1,5: không đưa kế hoạch.", warnings)
+        r = _refuse(codes.RR_TOO_LOW, f"R:R {rr_disp} thấp hơn 1,5: không đưa kế hoạch.", warnings)
+        r.extra = {"rr": rr, "rr_display": rr_disp}
+        return r
 
     # 7. lot
     risk = calc_lot(sym, equity, peak, entry, sl, open_risk=open_risk, free_margin=free_margin, config=cfg)
@@ -201,7 +212,7 @@ def _plan(symbol, side, entry, sl, tp, tv_price, xm_price, equity, peak, open_ri
         "rr": rr, "rr_display": rr_disp,
         "loss_at_sl": risk.loss_at_sl, "loss_pct_of_buffer": risk.loss_pct_of_buffer,
         "buffer_after": buffer_after,
-        "deviation": dv.dev, "dev_spreads": dv.dev_spreads, "shifted": shifted,
+        "deviation": dv.dev, "dev_mt5": mt5_num(dv.dev, digits), "dev_spreads": dv.dev_spreads, "shifted": shifted,
         "spread": spread, "valid_hours": hours,
         "expires_vn": _fmt_time(exp_vn), "expires_server": _fmt_time(exp_srv),
         "server_offset_hours": off, "server_time_verified": bool(tcfg["verified"]),

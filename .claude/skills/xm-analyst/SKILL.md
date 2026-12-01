@@ -1,6 +1,6 @@
 ---
 name: xm-analyst
-description: Phân tích đa khung (H4/H1/M15) một mã XM như GOLD, EURUSD, USDJPY bằng tradingview-mcp và quy tắc viết sẵn trong uv run python -m app.cli. Dùng khi người dùng hỏi "phân tích GOLD", "nhận định EURUSD", "xem USDJPY". Chỉ gợi ý, không đặt lệnh.
+description: Phân tích đa khung (H4/H1/M15) một mã XM như GOLD, EURUSD, USDJPY bằng tradingview-mcp và quy tắc viết sẵn trong uv run python -m app.cli. Dùng khi người dùng hỏi "phân tích GOLD", "nhận định EURUSD", "xem USDJPY", "kế hoạch lệnh", "kế hoạch GOLD", "lot", "vào lệnh", "tính lot". Chỉ gợi ý, không đặt lệnh.
 ---
 
 # xm-analyst: phân tích đa khung một mã
@@ -104,7 +104,7 @@ Quy tắc chọn mức (viết sẵn, không tự nghĩ thêm):
 1. Vào = giá hiện tại (`price_data.current_price`, lệnh thị trường). Không tự chọn lệnh chờ.
 2. SL: lấy hỗ trợ gần nhất (mua) hoặc kháng cự gần nhất (bán) từ `levels`, rồi **để CLI tính**:
    `uv run python -m app.cli sl-offset --symbol <MÃ> --side <buy|sell> --level <mức gần nhất> --atr-h1 <atr.value> --json`
-   và dùng `sl_offset.sl` làm SL (SL nằm ngoài mức cản thêm `max(spread, 0,5 x ATR H1)`). Không có mức cản gần nhất thì không có kế hoạch.
+   và dùng chuỗi `sl_offset.sl_mt5` làm SL (SL nằm ngoài mức cản thêm `max(spread, 0,5 x ATR H1)`). Không có mức cản gần nhất thì không có kế hoạch.
 3. TP: mức cản kế tiếp theo hướng lệnh (kháng cự cho mua, hỗ trợ cho bán), đã lọc bởi `levels`. Thử lần lượt các mức TP
    từ gần đến xa bằng `plan`; mức nào bị `RR_TOO_LOW` thì thử mức kế. Không mức nào cho R:R >= 1,5 thì **không có kế hoạch**.
 4. Gọi:
@@ -116,7 +116,7 @@ Quy tắc chọn mức (viết sẵn, không tự nghĩ thêm):
 | `ok` / `reason_code` | Việc cần làm |
 |---|---|
 | `true` / `OK` hoặc `MARGIN_LIMITED` | điền khuôn kế hoạch; `warnings` có gì thì ghi cảnh báo đó (`PRICE_DEVIATION`: đã dời mức, `MARGIN_LIMITED`, `BUFFER_LOW`) |
-| `false` / `RR_TOO_LOW` | thử TP kế tiếp; hết mức thì không có kế hoạch, nêu R:R trong `message` |
+| `false` / `RR_TOO_LOW` | thử TP kế tiếp; hết mức thì không có kế hoạch, nêu R:R lấy từ `rr.rr_display` (cấp ngoài của JSON), không đọc từ `message` |
 | `false` / `PRICE_DEVIATION` | "dữ liệu lệch hoặc cũ, hỏi lại sau 1-2 phút", không đưa kế hoạch |
 | `false` / `BUFFER_LOW` | "biên dưới 30%, chỉ nên giảm hoặc đóng vị thế"; không đưa kế hoạch trừ khi người dùng ghi đè |
 | `false` / `BREACHED`, `BUDGET_EXHAUSTED`, `LOT_BELOW_MIN`, `BAD_LEVELS`, `UNSUPPORTED_SYMBOL` | nêu `message`, không đưa kế hoạch |
@@ -124,7 +124,8 @@ Quy tắc chọn mức (viết sẵn, không tự nghĩ thêm):
 
 Khuôn kế hoạch: điền **nguyên văn** từ `plan.entry_mt5`, `plan.sl_mt5`, `plan.tp_mt5`, `plan.lot_mt5` (kiểu MT5: dấu chấm, không
 phân tách hàng nghìn, gõ y nguyên vào trang thi), `plan.rr_display`, `plan.loss_at_sl`, `plan.loss_pct_of_buffer`,
-`plan.buffer_after`, `plan.expires_vn`, `plan.expires_server`, `plan.order_type`. Số tiền và % viết kiểu Việt (`43,40 USD`, `22,6%`).
+`plan.buffer_after`, `plan.expires_vn`, `plan.expires_server`, `plan.order_type`; độ lệch giá XM so với TradingView lấy từ `plan.dev_mt5` (chuỗi, không dùng số `deviation`, tránh ký hiệu khoa học; ở lệnh `deviation` cũng dùng `deviation.dev_mt5`).
+Hiện khối phân tích US-02 trước (có dòng "độ trễ: không rõ"), rồi mới đến khuôn kế hoạch dưới đây. Số tiền và % viết kiểu Việt (`43,40 USD`, `22,6%`).
 **Không tự nhẩm lot, R:R, SL hay giờ hết hạn.** Giờ máy chủ XM chưa xác nhận (`plan.server_time_verified` false): nhắc đối chiếu đồng hồ trên trang thi.
 
 ```

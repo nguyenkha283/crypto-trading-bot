@@ -1,6 +1,6 @@
 # Bot phân tích & gợi ý giao dịch — cuộc thi demo XM
 
-Bot phân tích thị trường và gợi ý kế hoạch lệnh cho cuộc thi demo XM (Demo Weekly, Daily Arena).
+Bot phân tích thị trường và gợi ý kế hoạch lệnh cho cuộc thi demo XM (chỉ Demo Weekly).
 Bot **chỉ gợi ý**; mọi lệnh do người dùng tự đặt bằng tay trên trang thi. Bot không đăng nhập,
 đọc hay đặt lệnh trên XM.
 
@@ -9,8 +9,8 @@ Bot **chỉ gợi ý**; mọi lệnh do người dùng tự đặt bằng tay tr
 
 ## Trạng thái
 
-Repo vừa được dọn: code bot crypto cũ đã xóa, chỉ giữ phần tự động deploy lên Oracle.
-Code bot mới sẽ được thêm theo từng user story.
+MVP gồm: tính lot an toàn (`risk`), phân tích đa khung (`conclude`, `levels`, `market`, `deviation`) và kế hoạch lệnh
+(`plan`, `sl-offset`), kèm kỹ năng Claude Code `xm-analyst`. Phần deploy lên Oracle vẫn giữ nguyên.
 
 ## Dùng trên Windows (phân tích bằng Claude Code)
 
@@ -29,7 +29,9 @@ Phần này dành cho máy Windows của người dùng (phiên cloud không ch�
    (`.claude/skills/xm-analyst/SKILL.md`) sẽ lấy dữ liệu TradingView, gọi `uv run python -m app.cli` để kết luận
    và lọc mức giá, rồi trả lời theo khuôn cố định. Có giá XM (giá bán) thì thêm vào câu hỏi để kiểm lệch giá.
 
-Các lệnh CLI dùng được riêng: `uv run python -m app.cli conclude|levels|market|deviation|risk ... --json`.
+Các lệnh CLI dùng được riêng: `uv run python -m app.cli conclude|levels|market|deviation|risk|plan|sl-offset ... --json`.
+Hỏi kế hoạch: "kế hoạch GOLD, equity 1040, đỉnh 1060, giá XM 3575.4" (giá XM là giá BÁN, bắt buộc). Kỹ năng trả về
+loại lệnh, vào/SL/TP và lot (gõ y nguyên vào trang thi), R:R, lỗ nếu dính SL, biên còn lại và hạn hiệu lực giờ VN và giờ máy chủ XM.
 Bot chỉ gợi ý; bạn tự đặt lệnh trên trang thi.
 
 ## Deploy lên Oracle

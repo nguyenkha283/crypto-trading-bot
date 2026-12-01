@@ -80,3 +80,16 @@ def test_skill_plan_section():
     # phần US-02 vẫn còn nguyên, và dòng cuối vẫn là câu miễn trừ
     assert t.index("## Bước 5") < i
     assert t.rstrip().endswith("`" + DISCLAIMER + "`")
+
+
+def test_skill_description_triggers():
+    t = SKILL.read_text(encoding="utf-8")
+    desc = re.search(r"^description: (.*)$", t, re.M).group(1)
+    for w in ("kế hoạch lệnh", "kế hoạch GOLD", "lot", "vào lệnh", "tính lot"):
+        assert w in desc, w
+    sec = t[t.index("## Kế hoạch lệnh"):t.index("## Chống bịa số")]
+    for w in ("sl_offset.sl_mt5", "rr.rr_display", "dev_mt5", "độ trễ: không rõ"):
+        assert w in sec, w
+    r = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "plan|sl-offset" in r and "kế hoạch GOLD, equity 1040" in r
+    assert "Daily Arena" not in r and "chưa có code" not in r

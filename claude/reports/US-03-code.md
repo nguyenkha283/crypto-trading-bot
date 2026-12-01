@@ -22,3 +22,13 @@
 2. Đối chiếu đồng hồ máy chủ XM với `expires_server` (GMT+2/GMT+3), rồi đổi `verified: true` trong `config/xm_server_time.yaml`.
 3. Gõ `*_mt5` vào trang thi, xem có chấp nhận số chữ số (digits) và lot.
 4. Thử `ĐỨNG NGOÀI`, thiếu giá XM, lệch > 3 spread: skill không được ra kế hoạch.
+
+## Sửa sau review
+1. SKILL.md `description` thêm từ khóa kế hoạch/lot ("kế hoạch lệnh", "kế hoạch GOLD", "lot", "vào lệnh", "tính lot"); có test.
+2. README: thêm `plan|sl-offset` vào danh sách CLI, câu hỏi mẫu và mô tả kết quả; sửa mục "Trạng thái", bỏ "Daily Arena" (chỉ Demo Weekly); sửa chú thích `requirements.txt` (giữ nguyên dòng gói).
+3. `plan.py`: sau bước dời lệch giá, làm tròn theo `digits` (SL ra xa vào, TP về phía vào, vào half-even); R:R, lot, lỗ, loại lệnh dùng giá đã làm tròn nên chuỗi `*_mt5` khớp số tính. Test GOLD/EURUSD mua/bán với nhiều chữ số thập phân: lỗ tính lại từ `*_mt5` bằng `loss_at_sl` và không vượt trần. Ví dụ chính vẫn 0.04 / 43,40 / 1,94 / 148,60. Ca biên R:R 1,499/1,500 trong test đổi sang mức 2 chữ số thập phân (vì TP giờ được làm tròn).
+4. Mã CROSS (EURGBP) bị từ chối `UNSUPPORTED_SYMBOL` ở bước 1.
+5. `RR_TOO_LOW` có object `rr` (`rr`, `rr_display`) ở cấp ngoài JSON; SKILL.md dùng nó.
+6. Thêm `dev_mt5` (chuỗi theo digits) vào `plan` và `deviation`; SKILL.md trỏ tới.
+9. SKILL.md dùng `sl_offset.sl_mt5`; ghi rõ hiện khối phân tích US-02 (có "độ trễ: không rõ") trước khuôn kế hoạch.
+pytest: 3.10 154 passed; 3.12 154 passed.

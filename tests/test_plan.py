@@ -34,9 +34,9 @@ def test_lot_equals_calc_lot():
     assert r.plan["lot"] == c.lot and r.risk.loss_at_sl == c.loss_at_sl
 
 
-def levels_for(rr_num, rr_den_sl=10):
-    # entry 100, sl 90 (den 10,55), tp chọn để R:R = rr_num / 1
-    entry, sl = D(100), D(100 - rr_den_sl)
+def levels_for(rr_num, rr_den_sl="9.45"):
+    # entry 100, sl 90,55 (mẫu số 10,00), tp (2 chữ số) chọn để R:R = rr_num
+    entry, sl = D(100), D(100) - D(rr_den_sl)
     den = D(rr_den_sl) + D("0.55")
     return entry, sl, entry + D(rr_num) * den + D("0.55")
 
@@ -188,3 +188,47 @@ def test_sl_offset():
     assert o["sl"] == D("1.09475") and o["sl_mt5"] == "1.09475"
     with pytest.raises(ValueError):
         P.sl_offset("GOLD", "buy", "3565", "0")
+
+
+def _recompute_loss(sym, side, r):
+    """Tính lại lỗ từ chuỗi *_mt5 như người dùng gõ."""
+    from decimal import Decimal as D
+    p = r.plan
+    e, s = D(p["entry_mt5"]), D(p["sl_mt5"])
+    from app.instruments import load_config
+    inst = load_config().instruments[sym]
+    return D(p["lot_mt5"]) * (abs(e - s) + inst.spread_ref) * inst.contract_size
+
+
+@pytest.mark.parametrize("sym,side,e,s,t,xm", [
+    ("GOLD", "buy", "3575.3", "3563.5501", "3597.0009", "3575.3"),
+    ("GOLD", "sell", "3575.3", "3587.0499", "3553.9991", "3575.3"),
+    ("EURUSD", "buy", "1.097404", "1.095001", "1.103009", "1.0974"),
+    ("EURUSD", "sell", "1.097404", "1.099899", "1.092991", "1.0974"),
+])
+def test_quantized_levels_match_loss(sym, side, e, s, t, xm):
+    r = gold(symbol=sym, side=side, entry=e, sl=s, tp=t, tv_price=xm, xm_price=xm, equity="1000", peak="1000")
+    assert r.ok, r.message
+    p = r.plan
+    from decimal import Decimal as D
+    assert D(p["entry_mt5"]) == p["entry"] and D(p["sl_mt5"]) == p["sl"] and D(p["tp_mt5"]) == p["tp"]
+    assert _recompute_loss(sym, side, r) == r.risk.loss_at_sl
+    assert r.risk.loss_at_sl <= D("0.25") * r.risk.buffer
+    # SL ra xa vào, TP về phía vào
+    if side == "buy":
+        assert p["sl"] <= D(s) and p["tp"] <= D(t)
+    else:
+        assert p["sl"] >= D(s) and p["tp"] >= D(t)
+
+
+def test_cross_symbol_refused_first():
+    r = gold(symbol="EURGBP", sl="9999")  # mức sai cũng không được làm đổi mã lý do
+    assert r.reason_code == "UNSUPPORTED_SYMBOL"
+
+
+def test_rr_extra_and_dev_mt5():
+    e, s, t = levels_for("1.2")
+    r = gold(entry=e, sl=s, tp=t, tv_price=e, xm_price=e)
+    assert r.reason_code == "RR_TOO_LOW" and r.extra["rr_display"] == "1,20"
+    r = gold(symbol="EURUSD", entry="1.0974", sl="1.0950", tp="1.1030", tv_price="1.09740", xm_price="1.09741")
+    assert r.plan["dev_mt5"] == "0.00001"

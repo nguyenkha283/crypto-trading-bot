@@ -124,3 +124,18 @@ def test_sl_offset_cli():
     assert code == 0 and j["ok"] and j["sl_offset"]["sl"] == 3562 and j["sl_offset"]["sl_mt5"] == "3562.00"
     code, j = run(["--symbol", "GOLD", "--side", "sell", "--level", "3590", "--atr-h1", "0"], cmd="sl-offset")
     assert code == 1 and j["reason_code"] == "BAD_INPUT"
+
+
+def test_rr_object_and_dev_mt5():
+    code, j = run(over(tp="3580"))
+    assert code == 2 and j["rr"]["rr_display"] and isinstance(j["rr"]["rr"], float)
+    code, j = run(["--symbol", "EURUSD", "--side", "buy", "--entry", "1.0974", "--sl", "1.0950", "--tp", "1.1030",
+                   "--tv-price", "1.09740", "--xm-price", "1.09741", "--equity", "1000", "--peak", "1000"])
+    assert j["plan"]["dev_mt5"] == "0.00001"
+    code, d = run(["--symbol", "EURUSD", "--tv-price", "1.09740", "--xm-price", "1.09741"], cmd="deviation")
+    assert d["deviation"]["dev_mt5"] == "0.00001"
+
+
+def test_cross_refused():
+    code, j = run(over(symbol="EURGBP"))
+    assert code == 2 and j["reason_code"] == "UNSUPPORTED_SYMBOL"
