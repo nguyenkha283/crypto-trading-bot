@@ -63,7 +63,7 @@ Sửa 4 brief theo mục 8 của review. Xem `claude/02-autopilot-mvp.md`, bư�
 Xem `claude/02-autopilot-mvp.md`, bước B. Mỗi story: agent code (Sonnet) → pytest → agent review (Opus) → tự merge khi đạt.
 
 - [x] 2.1 US-13 — Chốt chặn tuân thủ + CI
-- [ ] 2.2 US-04 — Tính lot an toàn
+- [x] 2.2 US-04 — Tính lot an toàn
 - [ ] 2.3 US-02 — Phân tích một mã
 - [ ] 2.4 US-03 — Kế hoạch lệnh (ghép toàn bộ)
 
