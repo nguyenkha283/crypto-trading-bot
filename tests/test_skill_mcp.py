@@ -24,6 +24,7 @@ def test_mcp_json_pinned():
     s = j["mcpServers"]["tradingview"]
     assert s["command"] == "uvx"
     assert s["args"] == ["--python", "3.12", "--from", "tradingview-mcp-server==0.8.1", "tradingview-mcp"]
+    assert s["env"] == {"TRADINGVIEW_MCP_STALE_TTL": "0"}  # tắt đệm dữ liệu cũ 6 giờ
 
 
 def test_skill_frontmatter():
@@ -41,11 +42,15 @@ def test_skill_content():
     for needle in ("multi_timeframe_analysis", "coin_analysis", "conclude", "levels", "deviation",
                    "python -m app.cli market", "config/instruments.yaml", "tv_symbol", "tv_exchange",
                    "Chống bịa số", "không đưa mức giá", "Cấm", "trình duyệt", "Bullish", "Bearish",
-                   "Neutral", "bias", "atr.value", "delayed", "GMT+7", DISCLAIMER):
+                   "Neutral", "bias", "atr.value", "rsi.value", "delayed", "GMT+7", "TRADINGVIEW_MCP_STALE_TTL",
+                   "độ trễ: không rõ", "uv run python -m app.cli", "bid", DISCLAIMER):
         assert needle in t, needle
     for section in ("Kết luận:", "Lý do:", "Hỗ trợ:", "Kháng cự:", "Sai khi:", "Giá XM:", "Lưu ý:",
                     "giá TradingView có thể lệch giá XM; đối chiếu trên trang thi."):
         assert section in t, section
+    assert "python -m app.cli" not in t.replace("uv run python -m app.cli", "")
+    assert "<real-time" not in t and "real-time |" not in t
+    assert "không bao giờ in \"real-time\"" in t
     # market phải được gọi trước khi lấy dữ liệu
     assert t.index("python -m app.cli market") < t.index("multi_timeframe_analysis(")
     assert t.rstrip().endswith("`" + DISCLAIMER + "`")
@@ -54,5 +59,5 @@ def test_skill_content():
 def test_readme_windows_section():
     t = (ROOT / "README.md").read_text(encoding="utf-8")
     for needle in ("Windows", "Python 3.12", "astral.sh/uv/install.ps1", "uv venv",
-                   "uv pip install -r requirements.txt", "tradingview", "phân tích GOLD"):
+                   "uv pip install -r requirements.txt", "uv run python -m app.cli market --symbol GOLD --json", "tradingview", "phân tích GOLD"):
         assert needle in t, needle

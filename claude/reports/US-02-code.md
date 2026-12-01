@@ -16,8 +16,8 @@
 - **Không có** `delayed` hay `data_age_seconds` trong 0.8.1. Chỉ `coin_analysis.timestamp` = chuỗi cố định `"real-time"`; `multi_timeframe_analysis` không có timestamp. SKILL.md ghi giờ lấy dữ liệu = `market.now_vn` và xử lý `delayed`/`data_age_seconds` nếu có (phòng bản sau).
 
 ## Pytest
-- Python 3.10: 103 passed
-- Python 3.12: 103 passed
+- Python 3.10: 104 passed (sau review lần 1)
+- Python 3.12: 104 passed (sau review lần 1)
 
 ## Lệch so với brief
 - Cờ real-time/delayed: công cụ không cung cấp đo độ trễ thật (xem trên); skill ghi "real-time" theo nhãn công cụ hoặc "không rõ".
@@ -31,3 +31,11 @@
 4. Tắt MCP hoặc đặt sai mã rồi hỏi: phải nói không có dữ liệu, không đưa mức giá.
 5. Đưa giá XM lệch > 3 spread: phải bị đánh dấu và không đưa mức.
 6. Đối chiếu giờ mở/đóng thực tế (giờ hè/đông) rồi chỉnh `session.py`.
+
+## Sửa sau review lần 1
+- B1: `.mcp.json` thêm `env: {"TRADINGVIEW_MCP_STALE_TTL": "0"}` (tắt đệm dữ liệu cũ tới 6 giờ); test ghim kiểm giá trị này; SKILL.md nêu trong mục độ mới dữ liệu.
+- B2: SKILL.md không còn in "real-time" theo hằng số của công cụ; dòng đầu khuôn ghi "lấy lúc HH:MM (giờ gọi công cụ), độ trễ: không rõ (công cụ không báo)"; thêm dòng xin giá BÁN (bid) XM khi người dùng chưa đưa; nhánh `delayed`/`data_age_seconds` chỉ áp dụng nếu bản sau báo. Test cập nhật.
+- N1: SKILL.md gọi mọi CLI bằng `uv run python -m app.cli`; README giải thích không cần kích hoạt môi trường ảo và thêm lệnh kiểm tra tay.
+- N2: SKILL.md dùng `rsi.value`; `atr.value` null = không có dữ liệu, bỏ pivot null trước `levels`, rỗng thì "không có mức phù hợp".
+- n1: `deviation.dev_spreads` hiển thị 3 chữ số thập phân (test cập nhật).
+- n3: `market` và `deviation` tự viết HOA mã (có test); SKILL.md dặn dùng mã HOA.

@@ -23,11 +23,13 @@ Phần này dành cho máy Windows của người dùng (phiên cloud không ch�
 4. Tạo môi trường và cài thư viện: `uv venv`, sau đó `uv pip install -r requirements.txt`.
 5. Mở Claude Code tại thư mục repo. Lần đầu Claude Code hỏi có duyệt máy chủ MCP của dự án
    `tradingview` (khai báo trong `.mcp.json`, ghim bản 0.8.1) thì chọn đồng ý.
-6. Hỏi thử: "phân tích GOLD", "phân tích EURUSD", "phân tích USDJPY". Kỹ năng `xm-analyst`
-   (`.claude/skills/xm-analyst/SKILL.md`) sẽ lấy dữ liệu TradingView, gọi `python -m app.cli` để kết luận
+6. Kỹ năng gọi CLI bằng `uv run python -m app.cli ...` nên **không cần kích hoạt môi trường ảo**.
+   Kiểm tra nhanh: `uv run python -m app.cli market --symbol GOLD --json`.
+7. Hỏi thử: "phân tích GOLD", "phân tích EURUSD", "phân tích USDJPY". Kỹ năng `xm-analyst`
+   (`.claude/skills/xm-analyst/SKILL.md`) sẽ lấy dữ liệu TradingView, gọi `uv run python -m app.cli` để kết luận
    và lọc mức giá, rồi trả lời theo khuôn cố định. Có giá XM (giá bán) thì thêm vào câu hỏi để kiểm lệch giá.
 
-Các lệnh CLI dùng được riêng: `python -m app.cli conclude|levels|market|deviation|risk ... --json`.
+Các lệnh CLI dùng được riêng: `uv run python -m app.cli conclude|levels|market|deviation|risk ... --json`.
 Bot chỉ gợi ý; bạn tự đặt lệnh trên trang thi.
 
 ## Deploy lên Oracle

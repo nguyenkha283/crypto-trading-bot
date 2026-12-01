@@ -1,1 +1,1 @@
-{"mcpServers": {"tradingview": {"command": "uvx", "args": ["--python", "3.12", "--from", "tradingview-mcp-server==0.8.1", "tradingview-mcp"]}}}
+{"mcpServers": {"tradingview": {"command": "uvx", "args": ["--python", "3.12", "--from", "tradingview-mcp-server==0.8.1", "tradingview-mcp"], "env": {"TRADINGVIEW_MCP_STALE_TTL": "0"}}}}

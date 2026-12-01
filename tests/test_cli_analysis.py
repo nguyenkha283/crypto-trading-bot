@@ -88,6 +88,15 @@ def test_deviation_ok_warn_reject():
     assert code == 0 and j["deviation"]["level"] == "OK"
 
 
+def test_lowercase_symbol_and_3dp():
+    code, j = run("market", "--symbol", "gold", "--now", "2026-12-02T12:00:00Z")
+    assert code == 0 and j["market"]["symbol"] == "GOLD"
+    code, j = run("deviation", "--symbol", "eurusd", "--tv-price", "1.10000", "--xm-price", "1.10057")
+    assert code == 0 and j["deviation"]["symbol"] == "EURUSD" and j["deviation"]["dev_spreads"] == 3
+    code, j = run("deviation", "--symbol", "GOLD", "--tv-price", "3575", "--xm-price", "3576.6516")
+    assert code == 2 and j["deviation"]["dev_spreads"] == 3.003
+
+
 def test_deviation_errors():
     code, j = run("deviation", "--symbol", "XYZ", "--tv-price", "1", "--xm-price", "1")
     assert code == 2 and j["reason_code"] == "UNSUPPORTED_SYMBOL"

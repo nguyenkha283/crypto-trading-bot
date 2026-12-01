@@ -199,6 +199,8 @@ def _vn_time(t: datetime) -> str:
 
 def _run_new(a) -> int:
     key, js = a.cmd, a.json
+    if getattr(a, "symbol", None):
+        a.symbol = a.symbol.strip().upper()
     try:
         if key == "conclude":
             res = analysis.conclude(a.h4, a.h1, a.m15)
@@ -247,7 +249,7 @@ def _run_new(a) -> int:
         return _fail(codes.BAD_INPUT, f"Đầu vào không hợp lệ: {e}", js, key)
     payload = {"symbol": dv.symbol, "tv_price": float(dv.tv_price), "xm_price": float(dv.xm_price),
                "dev": float(dv.dev), "spread_ref": float(dv.spread_ref),
-               "dev_spreads": float(dv.dev_spreads.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
+               "dev_spreads": float(dv.dev_spreads.quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)),
                "level": dv.level}
     ok = dv.level != price_check.REJECT
     warns = [codes.PRICE_DEVIATION] if dv.level == price_check.WARN else []
