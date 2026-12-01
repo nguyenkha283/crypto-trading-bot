@@ -4,6 +4,7 @@ Mới nhất ở trên. Mỗi dòng: ngày · quyết định · lý do.
 
 | Ngày | Quyết định | Lý do / ghi chú |
 |---|---|---|
+| 2026-12-01 | **Bước 1.3 xong.** 4 brief US-13, US-04, US-02, US-03 sửa theo mục 8 review và quyết định từ 29/11, trạng thái "đã chốt". Ghim `tradingview-mcp-server==0.8.1` (bản mới nhất trên PyPI, không phải 0.9.0 như repo) và `appleboy/ssh-action` v1.2.5 theo SHA | Autopilot bước A |
 | 2026-12-01 | Tài liệu điều phối chuyển vào **thư mục `claude/` trong repo** và đây là bản gốc; bản trong project claude.ai chỉ còn là bản cũ | Phiên Claude Code trên cloud và trên máy người dùng không đọc được tài liệu project |
 | 2026-12-01 | GitHub Actions của tài khoản đã hết lượt → cổng merge là **pytest chạy trong phiên + agent review ĐẠT**, không chờ CI; deploy Oracle làm **tay** bằng lệnh SSH trong `claude/02-autopilot-mvp.md` khi cần (MVP không cần) | CI và deploy tự động không chạy được |
 | 2026-12-01 | Trước khi chuyển repo private phải cài **deploy key chỉ đọc** cho máy Oracle | Oracle đang `git fetch` qua HTTPS không xác thực |

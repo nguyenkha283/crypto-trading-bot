@@ -19,7 +19,7 @@ Repo: `nguyenkha283/crypto-trading-bot` · Câu mở đầu từng phiên: `clau
 | Giai đoạn | Bước | Phiên chính | Kết quả |
 |---|---|---|---|
 | 0. Chuẩn bị | 0.1 – 0.3 ✅ | Bạn | Biết danh sách mã, lịch vòng thi, mức rủi ro |
-| 1. Kế hoạch | 1.1 ✅ – 1.2 ✅ – 1.3 | S8, S1 → autopilot | 4 brief đã duyệt, chốt cách chạy bot |
+| 1. Kế hoạch | 1.1 ✅ – 1.2 ✅ – 1.3 ✅ | S8, S1 → autopilot | 4 brief đã duyệt, chốt cách chạy bot |
 | 2. Xây dựng | 2.1 – 2.4 | autopilot | Code đã merge, test xanh |
 | 3. Chạy thử | 3.1 – 3.2 | S6, S8 | Thử 2–3 ngày trên demo thường, sửa lỗi |
 | 4. Thi thật | 4.1 – 4.3 | Bạn, S6, S8 | Thi xong vòng 1, có bài học cho giai đoạn sau |
@@ -53,7 +53,7 @@ Thứ tự code: **US-13 → US-04 → US-02 → US-03** (đổi ngày 29/11 the
 ### 1.2 S1 review brief ✅ xong 29/11
 Kết quả: `claude/reviews/MVP-plan.md`. D1 = A (xem `claude/decisions.md`).
 
-### 1.3 Chốt brief — autopilot làm
+### 1.3 Chốt brief ✅ xong 01/12 (autopilot)
 Sửa 4 brief theo mục 8 của review. Xem `claude/02-autopilot-mvp.md`, bước A.
 
 ---
