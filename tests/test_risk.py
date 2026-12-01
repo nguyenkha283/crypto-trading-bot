@@ -120,3 +120,25 @@ def test_all_decimal():
 def test_fmt():
     assert mt5_num(D("3575.3"), 2) == "3575.30" and mt5_num(D("0.04"), 2) == "0.04"
     assert vn(D("3575.3"), 2) == "3.575,30" and vn(D("1234567.891"), 2) == "1.234.567,89"
+
+
+@pytest.mark.parametrize("kw", [
+    {"open_risk": -100}, {"spread": -4}, {"spread": -5},
+    {"risk_pct": 0}, {"risk_pct": -0.1}, {"risk_pct": 25}, {"max_margin_pct": 0},
+    {"max_margin_pct": 50}, {"initial": 0}, {"free_margin": -1},
+    {"open_risk": "nan"}, {"spread": "inf"},
+])
+def test_bad_input_refused(kw):
+    r = calc_lot("GOLD", 1000, 1000, "3575", "3570", **kw)
+    assert not r.ok and r.reason_code == "BAD_INPUT" and r.lot == 0
+
+
+def test_zero_everything_clean_refusal():
+    r = calc_lot("GOLD", 0, 0, "3575", "3570", initial=0)
+    assert r.reason_code == "BAD_INPUT"
+
+
+def test_valid_boundaries_ok():
+    assert calc_lot("GOLD", 1000, 1000, "3575", "3570", risk_pct=1, max_margin_pct=1,
+                    free_margin=0).reason_code == "LOT_BELOW_MIN"
+    assert calc_lot("GOLD", 1000, 1000, "3575", "3570", spread=0, open_risk=0).ok

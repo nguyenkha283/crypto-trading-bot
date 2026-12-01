@@ -21,6 +21,15 @@ peak = max(peak, equity, initial). % biên = biên / (0,2 x peak).
 """
 
 
+class ArgError(Exception):
+    pass
+
+
+class _Parser(argparse.ArgumentParser):
+    def error(self, message):  # không in usage/thoát 2: để main trả BAD_INPUT, mã thoát 1
+        raise ArgError(message)
+
+
 def _dec(s: str) -> Decimal:
     try:
         d = Decimal(s)
@@ -32,7 +41,7 @@ def _dec(s: str) -> Decimal:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="python -m app.cli", description="Công cụ tính toán của bot (chỉ gợi ý).")
+    p = _Parser(prog="python -m app.cli", description="Công cụ tính toán của bot (chỉ gợi ý).")
     sub = p.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("risk", help="Tính lot an toàn theo luật -20%",
                        description=RISK_HELP, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -54,12 +63,21 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-def _num(v, dp: int):
-    """Decimal -> số JSON, làm tròn xuống đến dp chữ số."""
+SAFE_FIELDS = ("buffer", "buffer_pct", "budget")
+
+
+def _num(v, dp: int, down: bool = False):
+    """Decimal -> số JSON với dp chữ số. down=True: làm tròn XUỐNG (về phía an toàn)
+    cho biên/ngân sách; mặc định làm tròn half-up (lỗ, margin, ...)."""
     if v is None:
         return None
     q = Decimal(1).scaleb(-dp)
-    return float(v.quantize(q, rounding=ROUND_FLOOR if dp != 2 else ROUND_HALF_UP))
+    return float(v.quantize(q, rounding=ROUND_FLOOR if down else ROUND_HALF_UP))
+
+
+def _fl(v) -> Decimal:
+    """Cắt xuống 2 chữ số cho bản chữ."""
+    return v.quantize(Decimal("0.01"), rounding=ROUND_FLOOR)
 
 
 def to_json(res: RiskResult) -> dict:
@@ -75,9 +93,9 @@ def to_json(res: RiskResult) -> dict:
             "symbol": res.symbol,
             "equity": _num(res.equity, 2),
             "peak": _num(res.peak, 2),
-            "buffer": _num(res.buffer, 2),
-            "buffer_pct": _num(res.buffer_pct, 2),
-            "budget": _num(res.budget, 2),
+            "buffer": _num(res.buffer, 2, down=True),
+            "buffer_pct": _num(res.buffer_pct, 2, down=True),
+            "budget": _num(res.budget, 2, down=True),
             "loss_per_lot": _num(res.loss_per_lot, 2),
             "lot": _num(res.lot, ls),
             "loss_at_sl": _num(res.loss_at_sl, 2),
@@ -94,9 +112,9 @@ def to_text(res: RiskResult) -> str:
     L = []
     if res.buffer is not None:
         L.append(f"Đỉnh equity: {vn(res.peak)} USD")
-        L.append(f"Biên còn lại: {vn(res.buffer)} USD ({vn(res.buffer_pct)}% biên)")
+        L.append(f"Biên còn lại: {vn(_fl(res.buffer))} USD ({vn(_fl(res.buffer_pct))}% biên)")
     if res.budget is not None:
-        L.append(f"Ngân sách rủi ro: {vn(res.budget)} USD")
+        L.append(f"Ngân sách rủi ro: {vn(_fl(res.budget))} USD")
     if res.ok:
         L.append(f"Lot: {mt5_num(res.lot, abs(res.lot_step.as_tuple().exponent))}")
         L.append(f"Lỗ nếu dính SL: {vn(res.loss_at_sl)} USD ({vn(res.loss_pct_of_buffer)}% biên)")
@@ -114,16 +132,33 @@ def to_text(res: RiskResult) -> str:
     return "\n".join(L)
 
 
+def _err_json(code: str, msg: str) -> dict:
+    return {"schema_version": codes.SCHEMA_VERSION, "ok": False, "reason_code": code,
+            "message": msg, "warnings": []}
+
+
+def _fail(code: str, msg: str, want_json: bool) -> int:
+    if want_json:
+        print(json.dumps(_err_json(code, msg), ensure_ascii=False, indent=2))
+    else:
+        print(f"Lỗi [{code}]: {msg}", file=sys.stderr)
+    return 1  # mã 2 chỉ dành cho "bị từ chối"
+
+
 def main(argv=None) -> int:
-    a = build_parser().parse_args(argv)
+    args = sys.argv[1:] if argv is None else list(argv)
+    want_json = "--json" in args
+    try:
+        a = build_parser().parse_args(args)
+    except ArgError as e:
+        return _fail(codes.BAD_INPUT, f"Tham số không hợp lệ: {e}", want_json)
     h = Decimal(100)
     try:
         res = calc_lot(a.symbol, a.equity, a.peak, a.entry, a.sl, open_risk=a.open_risk,
                        free_margin=a.free_margin, risk_pct=a.risk_pct / h, initial=a.initial,
                        max_margin_pct=a.max_margin_pct / h, spread=a.spread)
-    except InstrumentConfigError as e:
-        print(f"Lỗi cấu hình: {e}", file=sys.stderr)
-        return 1
+    except (InstrumentConfigError, OSError, ValueError) as e:
+        return _fail(codes.CONFIG_ERROR, f"Lỗi cấu hình: {e}", a.json)
     if a.json:
         print(json.dumps(to_json(res), ensure_ascii=False, indent=2))
     else:

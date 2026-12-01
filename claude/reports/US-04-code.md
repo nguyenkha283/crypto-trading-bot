@@ -16,3 +16,10 @@
 - `risk_pct`/`max_margin_pct` của `calc_lot` là tỷ lệ (0.25); CLI nhận phần trăm (25) và chia 100.
 - Cảnh báo `verified: false` chỉ ở bản chữ, không thêm mã mới vào `warnings` JSON (bộ mã cố định); trường `risk.verified` báo trạng thái.
 - Đổi tiền: tiền làm tròn 2 chữ số (half-up), lot theo lot_step (xuống), % 2 chữ số.
+
+## Sửa sau review lần 1
+- `calc_lot` kiểm tra đầu vào, từ chối bằng `BAD_INPUT` (mã mới, thêm `CONFIG_ERROR`): số không hữu hạn, `open_risk < 0`, `spread < 0`, `risk_pct`/`max_margin_pct` ngoài (0; 1], `initial <= 0`, `free_margin < 0`. Hết traceback (spread = −|entry−sl|, initial 0), hết lot âm trong thông báo.
+- CLI: lỗi tham số/cấu hình với `--json` vẫn in một object JSON (`BAD_INPUT` / `CONFIG_ERROR`, `warnings: []`), mã thoát 1 (mã 2 chỉ dành cho "bị từ chối"); `nan`/`inf`/`abc` -> `BAD_INPUT`.
+- Làm tròn hiển thị XUỐNG cho `buffer`, `buffer_pct`, `budget` (JSON và bản chữ); lỗ/margin giữ half-up. Hệ quả: ca US-03 hiện `buffer_pct` 90,56 (thật 90,566), không phải 90,57 như brief ghi "≈".
+- Test mới cho từng mục (library + CLI), gồm ca 859.999 -> 59.99 / 29.99.
+- pytest: 3.10 `68 passed`, 3.12 `68 passed`.

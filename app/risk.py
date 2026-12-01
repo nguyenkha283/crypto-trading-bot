@@ -84,6 +84,30 @@ def _calc(symbol, equity, peak, entry, sl, open_risk, free_margin, risk_pct,
         return res
     res.lot_step, res.digits = inst.lot_step, inst.digits
 
+    fm_in = None if free_margin is None else D(str(free_margin))
+    spr_in = None if spread is None else D(str(spread))
+    nums = [equity, peak, entry, sl, open_risk, risk_pct, initial, max_margin_pct]
+    nums += [x for x in (fm_in, spr_in) if x is not None]
+    bad = None
+    if not all(x.is_finite() for x in nums):
+        bad = "Mọi giá trị đầu vào phải là số hữu hạn."
+    elif open_risk < 0:
+        bad = "open_risk không được âm."
+    elif spr_in is not None and spr_in < 0:
+        bad = "spread không được âm."
+    elif not (0 < risk_pct <= 1):
+        bad = "risk_pct phải trong khoảng (0; 1] (tỷ lệ, ví dụ 0.25 = 25%)."
+    elif not (0 < max_margin_pct <= 1):
+        bad = "max_margin_pct phải trong khoảng (0; 1] (tỷ lệ)."
+    elif initial <= 0:
+        bad = "initial phải > 0."
+    elif fm_in is not None and fm_in < 0:
+        bad = "free_margin không được âm."
+    if bad:
+        res.reason_code = codes.BAD_INPUT
+        res.message = "Đầu vào không hợp lệ: " + bad
+        return res
+
     if entry <= 0 or sl <= 0 or entry == sl:
         res.reason_code = codes.BAD_LEVELS
         res.message = "Giá vào và SL phải > 0 và khác nhau."
@@ -96,8 +120,8 @@ def _calc(symbol, equity, peak, entry, sl, open_risk, free_margin, risk_pct,
     peak = new_peak
     buffer = equity - D("0.8") * peak
     buffer_pct = buffer / (D("0.2") * peak) * 100
-    spr = inst.spread_ref if spread is None else D(str(spread))
-    fm = equity if free_margin is None else D(str(free_margin))
+    spr = inst.spread_ref if spr_in is None else spr_in
+    fm = equity if fm_in is None else fm_in
     res.peak, res.buffer, res.buffer_pct, res.spread, res.free_margin = peak, buffer, buffer_pct, spr, fm
     if buffer_pct < BUFFER_LOW_PCT:
         res.warnings.append(codes.BUFFER_LOW)
