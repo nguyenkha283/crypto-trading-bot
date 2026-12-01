@@ -1,0 +1,18 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python -m app.cli:*)",
+      "Bash(python3 -m app.cli:*)",
+      "Bash(py -m app.cli:*)",
+      "Bash(uv run python -m app.cli:*)"
+    ],
+    "deny": [
+      "mcp__claude-in-chrome",
+      "mcp__Claude_Browser",
+      "mcp__playwright",
+      "mcp__puppeteer",
+      "mcp__computer-use",
+      "mcp__remote-devices"
+    ]
+  }
+}
