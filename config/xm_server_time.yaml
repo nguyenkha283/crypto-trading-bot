@@ -1,0 +1,7 @@
+# Giờ máy chủ XM (giờ trên biểu đồ/trang thi). CHƯA XÁC NHẬN: đối chiếu với đồng hồ trên trang thi
+# trước bước 3.1, rồi đổi `verified: true`.
+# Quy ước: GMT+2 mùa đông, GMT+3 khi Mỹ chuyển giờ hè (Chủ nhật thứ 2 tháng 3 -> Chủ nhật đầu tháng 11).
+# Mã tính xấp xỉ theo 00:00 UTC của hai ngày chuyển; sai lệch vài giờ quanh hai ngày đó là chấp nhận được.
+verified: false
+winter_offset_hours: 2
+summer_offset_hours: 3

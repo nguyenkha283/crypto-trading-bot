@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal, InvalidOperation
 
 from . import DISCLAIMER, codes
-from . import analysis, price_check, session
+from . import analysis, plan as plan_mod, price_check, session
 from .fmt import mt5_num, vn
 from .instruments import InstrumentConfigError, load_config
 from .risk import RiskResult, calc_lot
@@ -93,7 +93,28 @@ def build_parser() -> argparse.ArgumentParser:
     d.add_argument("--symbol", required=True)
     d.add_argument("--tv-price", type=_dec, required=True)
     d.add_argument("--xm-price", type=_dec, required=True, help="giá bán (bid) trên XM")
-    for sp in (c, lv, m, d):
+    pl = sub.add_parser("plan", help="Kế hoạch lệnh: lot, R:R, bù lệch giá, loại lệnh, hạn hiệu lực")
+    pl.add_argument("--symbol", required=True)
+    pl.add_argument("--side", choices=("buy", "sell"), required=True)
+    pl.add_argument("--entry", type=_dec, required=True, help="giá bán (bid), hệ giá TradingView")
+    pl.add_argument("--sl", type=_dec, required=True)
+    pl.add_argument("--tp", type=_dec, required=True)
+    pl.add_argument("--tv-price", type=_dec, required=True)
+    pl.add_argument("--xm-price", type=_dec, required=True, help="BẮT BUỘC: giá bán (bid) trên XM")
+    pl.add_argument("--equity", type=_dec, required=True)
+    pl.add_argument("--peak", type=_dec, required=True)
+    pl.add_argument("--open-risk", type=_dec, default=Decimal(0))
+    pl.add_argument("--free-margin", type=_dec, default=None)
+    pl.add_argument("--valid-hours", type=_dec, default=Decimal(4))
+    pl.add_argument("--order", choices=("auto", "market"), default="auto")
+    pl.add_argument("--allow-low-buffer", action="store_true", help="vẫn ra kế hoạch khi biên < 30%%")
+    pl.add_argument("--now", type=_iso, default=None, help="ISO 8601 (mặc định: bây giờ)")
+    so = sub.add_parser("sl-offset", help="SL ngoài mức cản thêm max(spread, 0,5 x ATR H1)")
+    so.add_argument("--symbol", required=True)
+    so.add_argument("--side", choices=("buy", "sell"), required=True)
+    so.add_argument("--level", type=_dec, required=True, help="mức hỗ trợ (buy) hoặc kháng cự (sell) gần nhất")
+    so.add_argument("--atr-h1", type=_dec, required=True)
+    for sp in (c, lv, m, d, pl, so):
         sp.add_argument("--json", action="store_true", help="in JSON theo hợp đồng schema_version 1")
     return p
 
@@ -181,6 +202,7 @@ def _fail(code: str, msg: str, want_json: bool, key: str = "risk", exit_code: in
 
 
 NEW_CMDS = ("conclude", "levels", "market", "deviation")
+PLAN_CMDS = {"plan": "plan", "sl-offset": "sl_offset"}
 MAX_ABS = Decimal("1e12")
 
 
@@ -248,7 +270,8 @@ def _run_new(a) -> int:
     except ValueError as e:
         return _fail(codes.BAD_INPUT, f"Đầu vào không hợp lệ: {e}", js, key)
     payload = {"symbol": dv.symbol, "tv_price": float(dv.tv_price), "xm_price": float(dv.xm_price),
-               "dev": float(dv.dev), "spread_ref": float(dv.spread_ref),
+               "dev": float(dv.dev), "dev_mt5": mt5_num(dv.dev, cfg.instruments[dv.symbol].digits),
+               "spread_ref": float(dv.spread_ref),
                "dev_spreads": float(dv.dev_spreads.quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)),
                "level": dv.level}
     ok = dv.level != price_check.REJECT
@@ -261,16 +284,77 @@ def _run_new(a) -> int:
     return 0 if ok else 2
 
 
+def _run_plan(a) -> int:
+    key, js = PLAN_CMDS[a.cmd], a.json
+    a.symbol = a.symbol.strip().upper()
+    try:
+        if a.cmd == "sl-offset":
+            o = plan_mod.sl_offset(a.symbol, a.side, a.level, a.atr_h1)
+            dg = o["digits"]
+            payload = {"symbol": o["symbol"], "side": o["side"], "level": float(o["level"]),
+                       "atr_h1": float(o["atr_h1"]), "spread": float(o["spread"]),
+                       "offset": float(o["offset"]), "sl": float(o["sl"]), "sl_mt5": o["sl_mt5"]}
+            msg = "SL = mức cản " + ("trừ" if a.side == "buy" else "cộng") + " max(spread, 0,5 x ATR H1), làm tròn ra xa giá."
+            _emit(_envelope(key, True, codes.OK, msg, [], payload),
+                  f"SL: {o['sl_mt5']} (đệm {o['offset']} = max(spread {o['spread']}, 0,5 x ATR {o['atr_h1']}))", js)
+            return 0
+        res = plan_mod.plan(a.symbol, a.side, a.entry, a.sl, a.tp, a.tv_price, a.xm_price, a.equity,
+                            a.peak, open_risk=a.open_risk, free_margin=a.free_margin,
+                            valid_hours=a.valid_hours, order=a.order,
+                            allow_low_buffer=a.allow_low_buffer, now=a.now)
+    except price_check.UnsupportedSymbol as e:
+        return _fail(codes.UNSUPPORTED_SYMBOL, str(e), js, key, 2)
+    except (InstrumentConfigError, OSError) as e:
+        return _fail(codes.CONFIG_ERROR, f"Lỗi cấu hình: {e}", js, key)
+    except ValueError as e:
+        return _fail(codes.BAD_INPUT, f"Đầu vào không hợp lệ: {e}", js, key)
+    if res.risk is not None and res.reason_code in (codes.BAD_INPUT, codes.CONFIG_ERROR):
+        return _fail(res.reason_code, res.message, js, key)
+    payload = None
+    if res.plan is not None:
+        p, r = res.plan, to_json(res.risk)["risk"]
+        payload = {
+            "symbol": p["symbol"], "side": p["side"], "order_type": p["order_type"],
+            "entry": float(p["entry"]), "sl": float(p["sl"]), "tp": float(p["tp"]),
+            "entry_mt5": p["entry_mt5"], "sl_mt5": p["sl_mt5"], "tp_mt5": p["tp_mt5"],
+            "lot": r["lot"], "lot_mt5": p["lot_mt5"],
+            "rr": float(p["rr"].quantize(Decimal("0.0001"), rounding=ROUND_FLOOR)),
+            "rr_display": p["rr_display"],
+            "loss_at_sl": r["loss_at_sl"], "loss_pct_of_buffer": r["loss_pct_of_buffer"],
+            "buffer_after": _num(p["buffer_after"], 2, down=True),
+            "deviation": float(p["deviation"]), "dev_mt5": p["dev_mt5"],
+            "dev_spreads": _num(p["dev_spreads"], 3),
+            "shifted": p["shifted"], "spread": float(p["spread"]), "valid_hours": float(p["valid_hours"]),
+            "expires_vn": p["expires_vn"], "expires_server": p["expires_server"],
+            "server_offset_hours": p["server_offset_hours"], "server_time_verified": p["server_time_verified"],
+            "risk": r,
+        }
+    j = _envelope(key, res.ok, res.reason_code, res.message, res.warnings, payload)
+    if res.extra:
+        j["rr"] = {"rr": float(res.extra["rr"].quantize(Decimal("0.0001"), rounding=ROUND_FLOOR)),
+                   "rr_display": res.extra["rr_display"]}
+    if payload is None and res.risk is not None:
+        j["risk"] = to_json(res.risk)["risk"]
+    if js:
+        print(json.dumps(j, ensure_ascii=False, indent=2))
+    else:
+        print(plan_mod.to_text(res) + "\n" + DISCLAIMER)
+    return 0 if res.ok else 2
+
+
 def main(argv=None) -> int:
     args = sys.argv[1:] if argv is None else list(argv)
     want_json = "--json" in args
     try:
         a = build_parser().parse_args(args)
     except ArgError as e:
-        key = args[0] if args and args[0] in NEW_CMDS else "risk"
+        key = (args[0] if args and args[0] in NEW_CMDS else
+               PLAN_CMDS.get(args[0], "risk") if args else "risk")
         return _fail(codes.BAD_INPUT, f"Tham số không hợp lệ: {e}", want_json, key)
     if a.cmd in NEW_CMDS:
         return _run_new(a)
+    if a.cmd in PLAN_CMDS:
+        return _run_plan(a)
     h = Decimal(100)
     try:
         res = calc_lot(a.symbol, a.equity, a.peak, a.entry, a.sl, open_risk=a.open_risk,

@@ -61,3 +61,35 @@ def test_readme_windows_section():
     for needle in ("Windows", "Python 3.12", "astral.sh/uv/install.ps1", "uv venv",
                    "uv pip install -r requirements.txt", "uv run python -m app.cli market --symbol GOLD --json", "tradingview", "phân tích GOLD"):
         assert needle in t, needle
+
+
+def test_skill_plan_section():
+    from app import DISCLAIMER
+    t = SKILL.read_text(encoding="utf-8")
+    i = t.index("## Kế hoạch lệnh")
+    sec = t[i:t.index("## Chống bịa số")]
+    for needle in ("plan --symbol", "--xm-price", "sl-offset", "ĐỨNG NGOÀI", "không gọi `plan`", "RR_TOO_LOW",
+                   "PRICE_DEVIATION", "BUFFER_LOW", "MARGIN_LIMITED", "reason_code", "`ok`", "entry_mt5", "sl_mt5",
+                   "tp_mt5", "lot_mt5", "rr_display", "expires_vn", "expires_server", "Không tự nhẩm",
+                   "max(spread, 0,5 x ATR H1)", "1,5", "Thiếu giá XM", "--json", "KẾ HOẠCH LỆNH", DISCLAIMER):
+        assert needle in sec, needle
+    # ĐỨNG NGOÀI nằm trong điều kiện không gọi plan, thị trường đóng và dữ liệu lỗi cũng vậy
+    assert "ĐỨNG NGOÀI` thì không có kế hoạch, không gọi `plan`" in sec
+    assert "thị trường không đóng" in sec.lower()
+    assert "python -m app.cli" not in sec.replace("uv run python -m app.cli", "")
+    # phần US-02 vẫn còn nguyên, và dòng cuối vẫn là câu miễn trừ
+    assert t.index("## Bước 5") < i
+    assert t.rstrip().endswith("`" + DISCLAIMER + "`")
+
+
+def test_skill_description_triggers():
+    t = SKILL.read_text(encoding="utf-8")
+    desc = re.search(r"^description: (.*)$", t, re.M).group(1)
+    for w in ("kế hoạch lệnh", "kế hoạch GOLD", "lot", "vào lệnh", "tính lot"):
+        assert w in desc, w
+    sec = t[t.index("## Kế hoạch lệnh"):t.index("## Chống bịa số")]
+    for w in ("sl_offset.sl_mt5", "rr.rr_display", "dev_mt5", "độ trễ: không rõ"):
+        assert w in sec, w
+    r = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "plan|sl-offset" in r and "kế hoạch GOLD, equity 1040" in r
+    assert "Daily Arena" not in r and "chưa có code" not in r
