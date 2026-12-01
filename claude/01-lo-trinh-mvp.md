@@ -64,7 +64,7 @@ Xem `claude/02-autopilot-mvp.md`, bước B. Mỗi story: agent code (Sonnet) �
 
 - [x] 2.1 US-13 — Chốt chặn tuân thủ + CI
 - [x] 2.2 US-04 — Tính lot an toàn
-- [ ] 2.3 US-02 — Phân tích một mã
+- [x] 2.3 US-02 — Phân tích một mã
 - [ ] 2.4 US-03 — Kế hoạch lệnh (ghép toàn bộ)
 
 Kết quả cuối: `claude/reports/MVP-build.md` (hướng dẫn cài trên Windows + danh sách kiểm tra tay cho 3.1).
