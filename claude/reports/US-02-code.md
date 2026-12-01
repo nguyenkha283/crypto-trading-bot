@@ -20,7 +20,7 @@
 - Python 3.12: 104 passed (sau review lần 1)
 
 ## Lệch so với brief
-- Cờ real-time/delayed: công cụ không cung cấp đo độ trễ thật (xem trên); skill ghi "real-time" theo nhãn công cụ hoặc "không rõ".
+- Cờ real-time/delayed: tradingview-mcp 0.8.1 không đo được độ trễ (xem trên); skill ghi "độ trễ: không rõ (công cụ không báo)" và kiểm dữ liệu cũ bằng `deviation` với giá bid XM; bộ đệm cũ tắt bằng `TRADINGVIEW_MCP_STALE_TTL=0`.
 - `market` trả `ok=true` kể cả khi `closed` (trạng thái nằm ở `market.status`); không thêm mã lý do mới.
 - `levels` chặn giá trị > 1e12 và price/ATR <= 0 là BAD_INPUT.
 
