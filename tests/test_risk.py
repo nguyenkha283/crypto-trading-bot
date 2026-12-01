@@ -133,6 +133,16 @@ def test_bad_input_refused(kw):
     assert not r.ok and r.reason_code == "BAD_INPUT" and r.lot == 0
 
 
+def test_non_numeric_string_is_bad_input():
+    r = calc_lot("GOLD", "abc", 1000, "3575", "3570")
+    assert not r.ok and r.reason_code == "BAD_INPUT" and r.lot == 0
+
+
+def test_huge_value_refused():
+    r = calc_lot("GOLD", 1e26, 1000, "3575", "3570")
+    assert not r.ok and r.reason_code == "BAD_INPUT" and "quá lớn" in r.message
+
+
 def test_zero_everything_clean_refusal():
     r = calc_lot("GOLD", 0, 0, "3575", "3570", initial=0)
     assert r.reason_code == "BAD_INPUT"

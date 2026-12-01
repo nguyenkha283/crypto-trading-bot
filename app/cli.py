@@ -1,4 +1,4 @@
-"""CLI: python -m app.cli risk ... (mã thoát 0 = ok, 2 = bị từ chối)."""
+"""CLI: python -m app.cli risk ... (mã thoát 0 = ok, 1 = lỗi đầu vào/cấu hình, 2 = bị từ chối)."""
 from __future__ import annotations
 
 import argparse
@@ -134,7 +134,7 @@ def to_text(res: RiskResult) -> str:
 
 def _err_json(code: str, msg: str) -> dict:
     return {"schema_version": codes.SCHEMA_VERSION, "ok": False, "reason_code": code,
-            "message": msg, "warnings": []}
+            "message": msg, "warnings": [], "disclaimer": DISCLAIMER, "risk": None}
 
 
 def _fail(code: str, msg: str, want_json: bool) -> int:
@@ -163,7 +163,10 @@ def main(argv=None) -> int:
         print(json.dumps(to_json(res), ensure_ascii=False, indent=2))
     else:
         print(to_text(res))
-    return 0 if res.ok else 2
+    if res.ok:
+        return 0
+    # BAD_INPUT/CONFIG_ERROR luôn thoát 1; 2 chỉ dành cho từ chối nghiệp vụ
+    return 1 if res.reason_code in (codes.BAD_INPUT, codes.CONFIG_ERROR) else 2
 
 
 if __name__ == "__main__":

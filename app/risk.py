@@ -14,7 +14,7 @@ Quy ước:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from decimal import ROUND_FLOOR, Decimal, localcontext
+from decimal import ROUND_FLOOR, Decimal, InvalidOperation, localcontext
 from typing import List, Optional
 
 from . import codes
@@ -24,6 +24,7 @@ from .instruments import InstrumentsConfig, load_config
 D = Decimal
 BUFFER_LOW_PCT = D("30")
 ZERO = D(0)
+MAX_ABS = D("1e9")  # giá trị tuyệt đối tối đa cho các đầu vào số tiền/giá
 
 
 @dataclass
@@ -70,10 +71,14 @@ def calc_lot(symbol, equity, peak, entry, sl, *, open_risk=0, free_margin=None,
 def _calc(symbol, equity, peak, entry, sl, open_risk, free_margin, risk_pct,
           initial, max_margin_pct, spread, config) -> RiskResult:
     cfg = config or load_config()
-    equity, peak, entry, sl = D(str(equity)), D(str(peak)), D(str(entry)), D(str(sl))
-    open_risk, risk_pct = D(str(open_risk)), D(str(risk_pct))
-    initial, max_margin_pct = D(str(initial)), D(str(max_margin_pct))
     sym = str(symbol).upper()
+    try:
+        equity, peak, entry, sl = D(str(equity)), D(str(peak)), D(str(entry)), D(str(sl))
+        open_risk, risk_pct = D(str(open_risk)), D(str(risk_pct))
+        initial, max_margin_pct = D(str(initial)), D(str(max_margin_pct))
+    except (InvalidOperation, ValueError, TypeError):
+        return RiskResult(False, codes.BAD_INPUT, "Đầu vào không hợp lệ: không chuyển được thành số.",
+                          symbol=sym, verified=cfg.verified)
     res = RiskResult(False, "", "", symbol=sym, equity=equity, verified=cfg.verified)
 
     inst = cfg.instruments.get(sym)
@@ -84,13 +89,24 @@ def _calc(symbol, equity, peak, entry, sl, open_risk, free_margin, risk_pct,
         return res
     res.lot_step, res.digits = inst.lot_step, inst.digits
 
-    fm_in = None if free_margin is None else D(str(free_margin))
-    spr_in = None if spread is None else D(str(spread))
+    try:
+        fm_in = None if free_margin is None else D(str(free_margin))
+        spr_in = None if spread is None else D(str(spread))
+    except (InvalidOperation, ValueError, TypeError):
+        res.equity = None
+        res.reason_code = codes.BAD_INPUT
+        res.message = "Đầu vào không hợp lệ: không chuyển được thành số."
+        return res
     nums = [equity, peak, entry, sl, open_risk, risk_pct, initial, max_margin_pct]
     nums += [x for x in (fm_in, spr_in) if x is not None]
     bad = None
+    big = [name for name, x in (("equity", equity), ("peak", peak), ("entry", entry), ("sl", sl),
+                                ("open_risk", open_risk), ("free_margin", fm_in), ("spread", spr_in),
+                                ("initial", initial)) if x is not None and x.is_finite() and abs(x) > MAX_ABS]
     if not all(x.is_finite() for x in nums):
         bad = "Mọi giá trị đầu vào phải là số hữu hạn."
+    elif big:
+        bad = f"Giá trị quá lớn: {big[0]}"
     elif open_risk < 0:
         bad = "open_risk không được âm."
     elif spr_in is not None and spr_in < 0:
@@ -104,6 +120,8 @@ def _calc(symbol, equity, peak, entry, sl, open_risk, free_margin, risk_pct,
     elif fm_in is not None and fm_in < 0:
         bad = "free_margin không được âm."
     if bad:
+        if big:
+            res.equity = None  # không đưa giá trị quá lớn vào JSON/bản chữ
         res.reason_code = codes.BAD_INPUT
         res.message = "Đầu vào không hợp lệ: " + bad
         return res

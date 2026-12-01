@@ -78,10 +78,16 @@ def test_cli_bad_input_refused():
     for extra in (["--open-risk", "-100"], ["--spread", "-4"], ["--spread", "-5"],
                   ["--risk-pct", "0"], ["--risk-pct", "-5"], ["--risk-pct", "250"], ["--initial", "0"]):
         code, j = run(*BASE, *extra)
-        assert code == 2 and j["reason_code"] == "BAD_INPUT" and j["ok"] is False, extra
+        assert code == 1 and j["reason_code"] == "BAD_INPUT" and j["ok"] is False, extra
     code, j = run("--symbol", "GOLD", "--equity", "0", "--peak", "0", "--entry", "3575", "--sl", "3570",
                   "--initial", "0")
-    assert code == 2 and j["reason_code"] == "BAD_INPUT"
+    assert code == 1 and j["reason_code"] == "BAD_INPUT"
+
+
+def test_cli_huge_value_refused_json():
+    code, j = run(*BASE[:2], "--equity", "1e26", "--peak", "1000", "--entry", "3575", "--sl", "3570")
+    assert code == 1 and j["ok"] is False and j["reason_code"] == "BAD_INPUT"
+    assert "quá lớn" in j["message"]
 
 
 def test_cli_arg_errors_json_exit_1():
@@ -109,6 +115,12 @@ def test_cli_config_error_json(monkeypatch, tmp_path):
         code = cli.main(["risk", *BASE, "--json"])
     j = json.loads(buf.getvalue())
     assert code == 1 and j["reason_code"] == "CONFIG_ERROR" and "GOLD" in j["message"]
+    assert j["risk"] is None and j["disclaimer"]
+
+
+def test_cli_arg_error_json_has_risk_and_disclaimer():
+    code, j = run("--symbol", "GOLD", "--equity", "abc", "--peak", "1000", "--entry", "3575", "--sl", "3570")
+    assert code == 1 and j["risk"] is None and j["disclaimer"]
 
 
 def test_display_rounds_down_toward_safety():
