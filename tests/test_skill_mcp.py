@@ -1,0 +1,95 @@
+import json
+import re
+from pathlib import Path
+
+from app.instruments import load_config
+
+ROOT = Path(__file__).resolve().parent.parent
+SKILL = ROOT / ".claude" / "skills" / "xm-analyst" / "SKILL.md"
+
+
+def test_yaml_has_tv_fields():
+    cfg = load_config()
+    for sym in ("GOLD", "EURUSD", "USDJPY"):
+        i = cfg.instruments[sym]
+        assert i.tv_symbol and i.tv_exchange
+    assert (cfg.instruments["GOLD"].tv_symbol, cfg.instruments["GOLD"].tv_exchange) == ("GOLD", "TVC")
+    assert cfg.instruments["EURUSD"].tv_exchange == "FX_IDC"
+    assert all(i.tv_symbol and i.tv_exchange for i in cfg.instruments.values())
+
+
+def test_mcp_json_pinned():
+    j = json.loads((ROOT / ".mcp.json").read_text(encoding="utf-8"))
+    assert list(j["mcpServers"]) == ["tradingview"]
+    s = j["mcpServers"]["tradingview"]
+    assert s["command"] == "uvx"
+    assert s["args"] == ["--python", "3.12", "--from", "tradingview-mcp-server==0.8.1", "tradingview-mcp"]
+    assert s["env"] == {"TRADINGVIEW_MCP_STALE_TTL": "0"}  # tắt đệm dữ liệu cũ 6 giờ
+
+
+def test_skill_frontmatter():
+    text = SKILL.read_text(encoding="utf-8")
+    m = re.match(r"---\n(.*?)\n---\n", text, re.S)
+    assert m
+    fm = m.group(1)
+    assert re.search(r"^name: xm-analyst$", fm, re.M)
+    assert re.search(r"^description: \S", fm, re.M)
+
+
+def test_skill_content():
+    from app import DISCLAIMER
+    t = SKILL.read_text(encoding="utf-8")
+    for needle in ("multi_timeframe_analysis", "coin_analysis", "conclude", "levels", "deviation",
+                   "python -m app.cli market", "config/instruments.yaml", "tv_symbol", "tv_exchange",
+                   "Chống bịa số", "không đưa mức giá", "Cấm", "trình duyệt", "Bullish", "Bearish",
+                   "Neutral", "bias", "atr.value", "rsi.value", "delayed", "GMT+7", "TRADINGVIEW_MCP_STALE_TTL",
+                   "độ trễ: không rõ", "uv run python -m app.cli", "bid", DISCLAIMER):
+        assert needle in t, needle
+    for section in ("Kết luận:", "Lý do:", "Hỗ trợ:", "Kháng cự:", "Sai khi:", "Giá XM:", "Lưu ý:",
+                    "giá TradingView có thể lệch giá XM; đối chiếu trên trang thi."):
+        assert section in t, section
+    assert "python -m app.cli" not in t.replace("uv run python -m app.cli", "")
+    assert "<real-time" not in t and "real-time |" not in t
+    assert "không bao giờ in \"real-time\"" in t
+    # market phải được gọi trước khi lấy dữ liệu
+    assert t.index("python -m app.cli market") < t.index("multi_timeframe_analysis(")
+    assert t.rstrip().endswith("`" + DISCLAIMER + "`")
+
+
+def test_readme_windows_section():
+    t = (ROOT / "README.md").read_text(encoding="utf-8")
+    for needle in ("Windows", "Python 3.12", "astral.sh/uv/install.ps1", "uv venv",
+                   "uv pip install -r requirements.txt", "uv run python -m app.cli market --symbol GOLD --json", "tradingview", "phân tích GOLD"):
+        assert needle in t, needle
+
+
+def test_skill_plan_section():
+    from app import DISCLAIMER
+    t = SKILL.read_text(encoding="utf-8")
+    i = t.index("## Kế hoạch lệnh")
+    sec = t[i:t.index("## Chống bịa số")]
+    for needle in ("plan --symbol", "--xm-price", "sl-offset", "ĐỨNG NGOÀI", "không gọi `plan`", "RR_TOO_LOW",
+                   "PRICE_DEVIATION", "BUFFER_LOW", "MARGIN_LIMITED", "reason_code", "`ok`", "entry_mt5", "sl_mt5",
+                   "tp_mt5", "lot_mt5", "rr_display", "expires_vn", "expires_server", "Không tự nhẩm",
+                   "max(spread, 0,5 x ATR H1)", "1,5", "Thiếu giá XM", "--json", "KẾ HOẠCH LỆNH", DISCLAIMER):
+        assert needle in sec, needle
+    # ĐỨNG NGOÀI nằm trong điều kiện không gọi plan, thị trường đóng và dữ liệu lỗi cũng vậy
+    assert "ĐỨNG NGOÀI` thì không có kế hoạch, không gọi `plan`" in sec
+    assert "thị trường không đóng" in sec.lower()
+    assert "python -m app.cli" not in sec.replace("uv run python -m app.cli", "")
+    # phần US-02 vẫn còn nguyên, và dòng cuối vẫn là câu miễn trừ
+    assert t.index("## Bước 5") < i
+    assert t.rstrip().endswith("`" + DISCLAIMER + "`")
+
+
+def test_skill_description_triggers():
+    t = SKILL.read_text(encoding="utf-8")
+    desc = re.search(r"^description: (.*)$", t, re.M).group(1)
+    for w in ("kế hoạch lệnh", "kế hoạch GOLD", "lot", "vào lệnh", "tính lot"):
+        assert w in desc, w
+    sec = t[t.index("## Kế hoạch lệnh"):t.index("## Chống bịa số")]
+    for w in ("sl_offset.sl_mt5", "rr.rr_display", "dev_mt5", "độ trễ: không rõ"):
+        assert w in sec, w
+    r = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "plan|sl-offset" in r and "kế hoạch GOLD, equity 1040" in r
+    assert "Daily Arena" not in r and "chưa có code" not in r

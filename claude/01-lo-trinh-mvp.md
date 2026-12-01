@@ -10,7 +10,7 @@ Repo: `nguyenkha283/crypto-trading-bot` · Câu mở đầu từng phiên: `clau
 
 **Bắt đầu:** mở phiên **"S8 · Điều phối"** (Opus 5.5, medium) trong project này, dán câu mở đầu S8. Mọi câu "Dán vào S8" bên dưới gửi vào phiên đó. Repo mới hoặc ý tưởng brainstorm thì mang sang **S0**; ý tưởng đáng làm S0 ghi vào `claude/ideas.md` để S8 xếp vào kế hoạch.
 
-**Đang ở:** bước 1.3 + giai đoạn 2, chạy bằng **autopilot** (`claude/02-autopilot-mvp.md`) thay cho các bước chép prompt tay bên dưới.
+**Đang ở:** bước 1.3 và giai đoạn 2 **xong 01/12** (autopilot, xem `claude/reports/MVP-build.md`). Tiếp theo: cổng đối chiếu *Specification* rồi bước 3.1.
 
 ---
 
@@ -19,8 +19,8 @@ Repo: `nguyenkha283/crypto-trading-bot` · Câu mở đầu từng phiên: `clau
 | Giai đoạn | Bước | Phiên chính | Kết quả |
 |---|---|---|---|
 | 0. Chuẩn bị | 0.1 – 0.3 ✅ | Bạn | Biết danh sách mã, lịch vòng thi, mức rủi ro |
-| 1. Kế hoạch | 1.1 ✅ – 1.2 ✅ – 1.3 | S8, S1 → autopilot | 4 brief đã duyệt, chốt cách chạy bot |
-| 2. Xây dựng | 2.1 – 2.4 | autopilot | Code đã merge, test xanh |
+| 1. Kế hoạch | 1.1 ✅ – 1.2 ✅ – 1.3 ✅ | S8, S1 → autopilot | 4 brief đã duyệt, chốt cách chạy bot |
+| 2. Xây dựng | 2.1 – 2.4 ✅ | autopilot | Code đã merge, test xanh |
 | 3. Chạy thử | 3.1 – 3.2 | S6, S8 | Thử 2–3 ngày trên demo thường, sửa lỗi |
 | 4. Thi thật | 4.1 – 4.3 | Bạn, S6, S8 | Thi xong vòng 1, có bài học cho giai đoạn sau |
 
@@ -53,19 +53,19 @@ Thứ tự code: **US-13 → US-04 → US-02 → US-03** (đổi ngày 29/11 the
 ### 1.2 S1 review brief ✅ xong 29/11
 Kết quả: `claude/reviews/MVP-plan.md`. D1 = A (xem `claude/decisions.md`).
 
-### 1.3 Chốt brief — autopilot làm
+### 1.3 Chốt brief ✅ xong 01/12 (autopilot)
 Sửa 4 brief theo mục 8 của review. Xem `claude/02-autopilot-mvp.md`, bước A.
 
 ---
 
-## Giai đoạn 2 — Xây dựng (autopilot làm)
+## Giai đoạn 2 — Xây dựng ✅ xong 01/12 (autopilot)
 
 Xem `claude/02-autopilot-mvp.md`, bước B. Mỗi story: agent code (Sonnet) → pytest → agent review (Opus) → tự merge khi đạt.
 
-- [ ] 2.1 US-13 — Chốt chặn tuân thủ + CI
-- [ ] 2.2 US-04 — Tính lot an toàn
-- [ ] 2.3 US-02 — Phân tích một mã
-- [ ] 2.4 US-03 — Kế hoạch lệnh (ghép toàn bộ)
+- [x] 2.1 US-13 — Chốt chặn tuân thủ + CI
+- [x] 2.2 US-04 — Tính lot an toàn
+- [x] 2.3 US-02 — Phân tích một mã
+- [x] 2.4 US-03 — Kế hoạch lệnh (ghép toàn bộ)
 
 Kết quả cuối: `claude/reports/MVP-build.md` (hướng dẫn cài trên Windows + danh sách kiểm tra tay cho 3.1).
 

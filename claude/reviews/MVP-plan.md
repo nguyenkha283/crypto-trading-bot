@@ -122,7 +122,7 @@ Kiểm lại số học: 4 ca vàng cơ bản, EURUSD, USDJPY margin và margin 
   - Test: `.mcp.json` chỉ chứa máy chủ có trong **danh sách cho phép** (`tradingview`). Thêm máy chủ khác → fail.
   - `CLAUDE.md` có 3 luật cứng (mục 3).
 - 🟠 **Quét Markdown phải đúng cách.** Nguy cơ thật là SKILL.md hướng dẫn Claude mở URL XM, nên vẫn quét `.md` tìm tên miền. Nhưng tài liệu giải thích "không dùng Selenium" sẽ làm test fail. Đề xuất: mẫu tên miền quét **mọi** tệp; mẫu thư viện quét mọi tệp nhưng trong `.md` cho phép dòng có dấu `compliance: allow`.
-- 🟠 **Mẫu bằng regex có ranh giới từ.** `my.xm` khớp nhầm `my.xml`; `xm.com` khớp nhầm mọi tên miền kết thúc bằng "xm.com". Bổ sung các mẫu: `metaapi`, `pymt5`, `mt5linux`, `webdriver`, `pyppeteer`, `browser-use`/`browser_use`, `undetected_chromedriver`.
+- 🟠 **Mẫu bằng regex có ranh giới từ.** `my.xm` khớp nhầm `my.xml`; `xm.com` khớp nhầm mọi tên miền kết thúc bằng "xm.com". Bổ sung các mẫu: `metaapi`, `pymt5`, `mt5linux`, `webdriver`, `pyppeteer`, `browser-use`/`browser_use`, `undetected_chromedriver`. <!-- compliance: allow -->
 - 🟠 **AC2 nên là test vĩnh viễn**, không phải S3 "thử rồi xóa". Hàm quét nhận thư mục gốc; test tạo tệp tạm có `import selenium` trong `tmp_path` và kiểm báo đúng tệp + dòng.
 - 🟠 **Thứ tự:** làm US-13 trước US-04. US-13 tạo `requirements-dev.txt` (pytest) và `app/__init__.py`; brief "nếu US-04 đã tạo thì giữ nguyên" tự hết mơ hồ.
 - 🟠 **Python:** CI dùng 3.11, nhưng chưa biết Oracle chạy `python3` bản nào (Ubuntu 22.04 là 3.10, 24.04 là 3.12). Bạn chạy `python3 --version` trên Oracle; CI dùng đúng bản đó; code nhắm ≥ 3.10.

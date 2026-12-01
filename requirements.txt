@@ -1,2 +1,3 @@
 # Thư viện Python của bot. deploy/install.sh cài tệp này mỗi lần deploy.
-# Bot mới chưa có code; thêm thư viện khi bắt đầu từng user story.
+# Thêm thư viện khi bắt đầu từng user story.
+pyyaml

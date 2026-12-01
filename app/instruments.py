@@ -1,0 +1,111 @@
+"""Đọc và kiểm tra config/instruments.yaml -> Instrument.
+
+Mọi số tiền/giá là Decimal. Lỗi cấu hình nêu rõ tên mã + trường.
+"""
+from __future__ import annotations
+
+import datetime
+from dataclasses import dataclass
+from decimal import Decimal
+from pathlib import Path
+from typing import Dict, Optional
+
+import yaml
+
+DEFAULT_PATH = Path(__file__).resolve().parent.parent / "config" / "instruments.yaml"
+QUOTE_TYPES = ("XXXUSD", "USDXXX", "CROSS")
+
+
+class InstrumentConfigError(ValueError):
+    """Cấu hình mã giao dịch thiếu trường hoặc sai kiểu."""
+
+
+@dataclass(frozen=True)
+class Instrument:
+    symbol: str
+    quote_type: str
+    contract_size: Decimal
+    lot_step: Decimal
+    min_lot: Decimal
+    digits: int
+    spread_ref: Decimal
+    spread_verified: bool
+    tv_symbol: str
+    tv_exchange: str
+
+
+@dataclass(frozen=True)
+class InstrumentsConfig:
+    account_type: str
+    verified: bool
+    verified_on: Optional[str]
+    instruments: Dict[str, Instrument]
+
+
+def _num(sym: str, field: str, v) -> Decimal:
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        raise InstrumentConfigError(f"{sym}.{field}: cần là số, nhận {v!r}")
+    d = Decimal(str(v))
+    if d <= 0:
+        raise InstrumentConfigError(f"{sym}.{field}: phải > 0, nhận {v!r}")
+    return d
+
+
+def _str(sym: str, field: str, v) -> str:
+    if not isinstance(v, str) or not v:
+        raise InstrumentConfigError(f"{sym}.{field}: cần là chuỗi không rỗng, nhận {v!r}")
+    return v
+
+
+def _parse_instrument(sym: str, raw) -> Instrument:
+    if not isinstance(raw, dict):
+        raise InstrumentConfigError(f"{sym}: mục mã phải là một bảng trường")
+    for f in ("quote_type", "contract_size", "lot_step", "min_lot", "digits",
+              "spread_ref", "spread_verified", "tv_symbol", "tv_exchange"):
+        if f not in raw:
+            raise InstrumentConfigError(f"{sym}.{f}: thiếu trường")
+    qt = _str(sym, "quote_type", raw["quote_type"])
+    if qt not in QUOTE_TYPES:
+        raise InstrumentConfigError(f"{sym}.quote_type: phải là một trong {QUOTE_TYPES}, nhận {qt!r}")
+    digits = raw["digits"]
+    if isinstance(digits, bool) or not isinstance(digits, int) or digits < 0:
+        raise InstrumentConfigError(f"{sym}.digits: cần là số nguyên >= 0, nhận {digits!r}")
+    sv = raw["spread_verified"]
+    if not isinstance(sv, bool):
+        raise InstrumentConfigError(f"{sym}.spread_verified: cần là true/false, nhận {sv!r}")
+    return Instrument(
+        symbol=sym,
+        quote_type=qt,
+        contract_size=_num(sym, "contract_size", raw["contract_size"]),
+        lot_step=_num(sym, "lot_step", raw["lot_step"]),
+        min_lot=_num(sym, "min_lot", raw["min_lot"]),
+        digits=digits,
+        spread_ref=_num(sym, "spread_ref", raw["spread_ref"]),
+        spread_verified=sv,
+        tv_symbol=_str(sym, "tv_symbol", raw["tv_symbol"]),
+        tv_exchange=_str(sym, "tv_exchange", raw["tv_exchange"]),
+    )
+
+
+def load_config(path=None) -> InstrumentsConfig:
+    p = Path(path) if path else DEFAULT_PATH
+    with open(p, encoding="utf-8") as fh:
+        data = yaml.safe_load(fh)
+    if not isinstance(data, dict):
+        raise InstrumentConfigError(f"{p}: tệp rỗng hoặc sai cấu trúc")
+    for f in ("account_type", "verified", "verified_on", "symbols"):
+        if f not in data:
+            raise InstrumentConfigError(f"(đầu tệp).{f}: thiếu trường")
+    if not isinstance(data["account_type"], str):
+        raise InstrumentConfigError("(đầu tệp).account_type: cần là chuỗi")
+    if not isinstance(data["verified"], bool):
+        raise InstrumentConfigError("(đầu tệp).verified: cần là true/false")
+    vo = data["verified_on"]
+    if isinstance(vo, (datetime.date, datetime.datetime)):
+        vo = vo.isoformat()
+    if vo is not None and not isinstance(vo, str):
+        raise InstrumentConfigError("(đầu tệp).verified_on: cần là ngày hoặc null")
+    if not isinstance(data["symbols"], dict):
+        raise InstrumentConfigError("(đầu tệp).symbols: cần là bảng mã")
+    insts = {str(s): _parse_instrument(str(s), r) for s, r in data["symbols"].items()}
+    return InstrumentsConfig(data["account_type"], data["verified"], vo, insts)
