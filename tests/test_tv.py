@@ -1,5 +1,6 @@
 """Test app/tv.py và lệnh `tv` — KHÔNG dùng mạng: phản hồi máy quét được giả lập."""
 import ast
+import http.client
 import io
 import json
 import contextlib
@@ -23,6 +24,14 @@ GOLD_ROW = {
     "Pivot.M.Classic.Middle|15": 3572.0, "Pivot.M.Classic.R1|15": 3585.0, "Pivot.M.Classic.R2|15": 3600.0,
     "Pivot.M.Classic.R3|15": 3650.0, "update_mode": "streaming", "time": 1796338800,
 }
+
+
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch):
+    """Mọi test trong tệp này cấm mạng: lỡ gọi urlopen thật là fail ngay."""
+    def boom(*a, **k):
+        raise AssertionError("test gọi mạng thật")
+    monkeypatch.setattr("urllib.request.urlopen", boom)
 
 
 def fake(row=None, ticker="TVC:GOLD", raw=None, exc=None, seen=None):
@@ -99,6 +108,8 @@ def test_market_closed_not_realtime():
 
 @pytest.mark.parametrize("kw", [
     dict(exc=urllib.error.URLError("down")), dict(exc=TimeoutError()), dict(exc=OSError("reset")),
+    dict(exc=http.client.IncompleteRead(b"")), dict(exc=http.client.BadStatusLine("x")),
+    dict(exc=http.client.RemoteDisconnected("x")), dict(raw=b"\xff\xfe"),
     dict(raw=b"<html>"), dict(raw=b'{"totalCount":0,"data":[]}'), dict(raw=b'{"error":"bad"}'),
     dict(raw=b"[]"), dict(raw=b'{"data":[{"s":"TVC:GOLD","d":[1,2]}]}'),
 ])
@@ -117,7 +128,7 @@ def test_wrong_ticker_in_reply_is_no_data():
     ({"close": None}, "close"), ({"close": 0}, "close"), ({"ATR|60": None}, "ATR|60"),
     ({"ATR|60": -1.0}, "ATR|60"), ({"Recommend.All|60": None}, "Recommend.All|60"),
     ({"Recommend.All|15": "x"}, "Recommend.All|15"), ({"Recommend.All|240": 2.0}, "Recommend.All|240"),
-    ({"close": True}, "close"),
+    ({"close": True}, "close"), ({"close": 1e30}, "close"), ({"ATR|60": 1e30}, "ATR|60"),
 ])
 def test_missing_required_field(row, field):
     r = tv.analyze(inst(), now=OPEN_NOW, fetch=fake(row))
@@ -137,16 +148,39 @@ def test_no_level_in_range():
     assert "không đưa mức giá" in r.message
 
 
-def test_unknown_exchange_is_value_error():
+def test_out_of_range_values_dropped_not_crash():
+    row = {"Pivot.M.Classic.R1|15": 1e30, "RSI|60": -5.0, "RSI|240": 1e30, "time": 1e20}
+    r = tv.analyze(inst(), now=OPEN_NOW, fetch=fake(row))
+    assert r.ok and r.data["pivots"]["r1"] is None and r.data["resistances"] == []
+    assert r.data["rsi"]["h1"] is None and r.data["rsi"]["h4"] is None and r.data["bar_time_utc"] is None
+    assert tv.analyze(inst(), now=OPEN_NOW, fetch=fake({"time": 1e13})).data["bar_time_utc"] is None
+
+
+def test_unknown_exchange_is_config_error(monkeypatch):
     i = inst()
     bad = type(i)(**{**i.__dict__, "tv_exchange": "OANDA"})
-    with pytest.raises(ValueError):
+    with pytest.raises(tv.UnsupportedExchange):
         tv.analyze(bad, now=OPEN_NOW, fetch=fake())
+    import app.instruments as ins
+    real = ins.load_config
+
+    def patched(path=None):
+        c = real(path)
+        c.instruments["GOLD"] = bad
+        return c
+    monkeypatch.setattr(cli, "load_config", patched)
+    code, out = _cli(["tv", "--symbol", "GOLD", "--json"], monkeypatch)
+    assert code == 1 and json.loads(out)["reason_code"] == "CONFIG_ERROR"
 
 
-def _cli(args, monkeypatch, **kw):
+def test_cli_has_no_now_override(monkeypatch):
+    code, out = _cli(["tv", "--symbol", "GOLD", "--now", "2026-12-02T10:00:00Z", "--json"], monkeypatch)
+    assert code == 1 and json.loads(out)["reason_code"] == "BAD_INPUT"
+
+
+def _cli(args, monkeypatch, now=OPEN_NOW, **kw):
     monkeypatch.setattr(tv, "_http_post", fake(**kw))
-    monkeypatch.setattr(tv.analyze, "__defaults__", (None, fake(**kw)))
+    monkeypatch.setattr(tv, "_now", lambda: now)
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
         code = cli.main(args)
@@ -154,7 +188,7 @@ def _cli(args, monkeypatch, **kw):
 
 
 def test_cli_json_contract(monkeypatch):
-    code, out = _cli(["tv", "--symbol", "gold", "--now", "2026-12-02T10:00:00Z", "--json"], monkeypatch)
+    code, out = _cli(["tv", "--symbol", "gold", "--json"], monkeypatch)
     j = json.loads(out)
     assert code == 0 and j["ok"] and j["schema_version"] == "1" and j["reason_code"] == "OK"
     assert j["disclaimer"] and j["tv"]["conclusion"] == "TĂNG" and isinstance(j["tv"]["price"], float)
@@ -173,7 +207,7 @@ def test_cli_unsupported(sym, monkeypatch):
 
 
 def test_cli_text(monkeypatch):
-    code, out = _cli(["tv", "--symbol", "GOLD", "--now", "2026-12-02T10:00:00Z"], monkeypatch)
+    code, out = _cli(["tv", "--symbol", "GOLD"], monkeypatch)
     assert code == 0 and "Kết luận: TĂNG" in out and "real-time" in out and "Hỗ trợ: 3572.00" in out
 
 
@@ -190,3 +224,10 @@ def test_only_tv_module_uses_network():
         if f.name != "tv.py":
             assert not (mods & net), f"{f.name} dùng mạng: {mods & net}"
     assert "scanner.tradingview.com" in tv.SCAN_URL
+
+
+def test_cli_closed_market_uses_real_clock(monkeypatch):
+    code, out = _cli(["tv", "--symbol", "GOLD", "--json"], monkeypatch, now=CLOSED_NOW)
+    j = json.loads(out)
+    assert code == 0 and j["tv"]["realtime"] is False and "DATA_DELAYED" in j["warnings"]
+    assert j["tv"]["fetched_vn"] == "19:00 05/12"

@@ -5,6 +5,7 @@ Không có dữ liệu thì trả lỗi NO_DATA, không trả số nào (luật 
 """
 from __future__ import annotations
 
+import http.client
 import json
 import math
 import urllib.error
@@ -36,10 +37,20 @@ COLUMNS: List[str] = (
     + ["update_mode", "time"]
 )
 VN = timezone(timedelta(hours=7))
+MAX_ABS = Decimal("1e12")  # giá/ATR/pivot lớn hơn thế là dữ liệu hỏng
 
 
 class NoData(Exception):
     """Máy quét lỗi hoặc thiếu dữ liệu bắt buộc."""
+
+
+class UnsupportedExchange(Exception):
+    """tv_exchange trong config/instruments.yaml chưa có screener tương ứng (lỗi cấu hình)."""
+
+
+def _now() -> datetime:
+    """Giờ thật lúc lấy dữ liệu (tách riêng để test thay được; CLI không cho ghi đè)."""
+    return datetime.now(timezone.utc)
 
 
 @dataclass
@@ -84,17 +95,23 @@ def _q(d: Decimal, digits: int) -> Decimal:
     return d.quantize(Decimal(1).scaleb(-digits))
 
 
-def scan(inst: Instrument, fetch: Fetcher = _http_post) -> Dict[str, object]:
+def _pos(v) -> Optional[Decimal]:
+    """Số dương hợp lý (0 < v <= MAX_ABS) hoặc None."""
+    d = _num(v)
+    return d if d is not None and 0 < d <= MAX_ABS else None
+
+
+def scan(inst: Instrument, fetch: Optional[Fetcher] = None) -> Dict[str, object]:
     """Gọi máy quét, trả dict cột → giá trị thô. Lỗi mạng/HTTP/JSON/không có mã → NoData."""
     screener = SCREENERS.get(inst.tv_exchange)
     if screener is None:
-        raise ValueError(f"tv_exchange {inst.tv_exchange!r} của {inst.symbol} chưa hỗ trợ (cần một trong {sorted(SCREENERS)})")
+        raise UnsupportedExchange(f"tv_exchange {inst.tv_exchange!r} của {inst.symbol} chưa hỗ trợ (cần một trong {sorted(SCREENERS)})")
     ticker = f"{inst.tv_exchange}:{inst.tv_symbol}"
     body = json.dumps({"symbols": {"tickers": [ticker]}, "columns": COLUMNS}).encode()
     try:
-        raw = fetch(SCAN_URL.format(screener=screener), body)
+        raw = (fetch or _http_post)(SCAN_URL.format(screener=screener), body)
         j = json.loads(raw)
-    except (urllib.error.URLError, OSError, TimeoutError, ValueError) as e:
+    except (urllib.error.URLError, http.client.HTTPException, OSError, TimeoutError, ValueError) as e:
         raise NoData(f"không lấy được dữ liệu TradingView ({type(e).__name__})") from e
     rows = j.get("data") if isinstance(j, dict) else None
     if not isinstance(rows, list) or not rows:
@@ -106,18 +123,18 @@ def scan(inst: Instrument, fetch: Fetcher = _http_post) -> Dict[str, object]:
     return dict(zip(COLUMNS, vals))
 
 
-def analyze(inst: Instrument, now: Optional[datetime] = None, fetch: Fetcher = _http_post) -> TvResult:
-    now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+def analyze(inst: Instrument, now: Optional[datetime] = None, fetch: Optional[Fetcher] = None) -> TvResult:
+    now = (now or _now()).astimezone(timezone.utc)
     try:
         cols = scan(inst, fetch)
     except NoData as e:
         return TvResult(False, codes.NO_DATA, f"Không có dữ liệu: {e}. Không đưa mức giá.")
 
-    price, atr = _num(cols["close"]), _num(cols["ATR|60"])
+    price, atr = _pos(cols["close"]), _pos(cols["ATR|60"])
     missing = []
-    if price is None or price <= 0:
+    if price is None:
         missing.append("close")
-    if atr is None or atr <= 0:
+    if atr is None:
         missing.append("ATR|60")
     scores = {}
     for k, tf in TFS:
@@ -134,8 +151,8 @@ def analyze(inst: Instrument, now: Optional[datetime] = None, fetch: Fetcher = _
     conclusion = analysis.conclude(bias["h4"], bias["h1"], bias["m15"])
     pivots = {}
     for key, col in zip(PIVOT_KEYS, _PIVOT_COLS):
-        v = _num(cols[f"Pivot.M.Classic.{col}|{PIVOT_RES}"])
-        pivots[key] = _q(v, dg) if v is not None and v > 0 else None
+        v = _pos(cols[f"Pivot.M.Classic.{col}|{PIVOT_RES}"])
+        pivots[key] = _q(v, dg) if v is not None else None
     price_q, atr_q = _q(price, dg), _q(atr, dg + 1)
     sup, res = analysis.filter_levels(price_q, [v for v in pivots.values() if v is not None], atr_q)
 
@@ -144,12 +161,17 @@ def analyze(inst: Instrument, now: Optional[datetime] = None, fetch: Fetcher = _
     # thị trường đóng thì máy quét vẫn có thể báo "streaming": giá chỉ là giá đóng cửa gần nhất
     realtime = mode == REALTIME_MODE and market == session.OPEN
     warnings = [] if realtime else [codes.DATA_DELAYED]
-    t = _num(cols["time"])
-    bar_time = (datetime.fromtimestamp(int(t), timezone.utc).isoformat() if t is not None and t > 0 else None)
+    # `time` của máy quét = giờ MỞ nến ngày hiện tại (không phải giờ tick cuối): chỉ để tham khảo
+    t, bar_time = _num(cols["time"]), None
+    if t is not None and t > 0:
+        try:
+            bar_time = datetime.fromtimestamp(int(t), timezone.utc).isoformat()
+        except (OverflowError, OSError, ValueError):
+            bar_time = None
     rsi = {}
     for k, tf in TFS:
         r = _num(cols[f"RSI|{tf}"])
-        rsi[k] = float(r.quantize(Decimal("0.1"))) if r is not None else None
+        rsi[k] = float(r.quantize(Decimal("0.1"))) if r is not None and 0 <= r <= 100 else None
 
     data = {
         "symbol": inst.symbol, "source": f"{inst.tv_exchange}:{inst.tv_symbol}",

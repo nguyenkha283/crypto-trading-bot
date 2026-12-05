@@ -111,7 +111,6 @@ def build_parser() -> argparse.ArgumentParser:
     pl.add_argument("--now", type=_iso, default=None, help="ISO 8601 (mặc định: bây giờ)")
     t = sub.add_parser("tv", help="Lấy dữ liệu TradingView (máy quét công khai) và kết luận đa khung")
     t.add_argument("--symbol", required=True, help="mã XM, vd. GOLD")
-    t.add_argument("--now", type=_iso, default=None, help="giờ ghi nhận (ISO 8601), để test")
     t.add_argument("--json", action="store_true")
     so = sub.add_parser("sl-offset", help="SL ngoài mức cản thêm max(spread, 0,5 x ATR H1)")
     so.add_argument("--symbol", required=True)
@@ -257,8 +256,8 @@ def _run_new(a) -> int:
             if inst.quote_type == "CROSS":
                 return _fail(codes.UNSUPPORTED_SYMBOL, f"Mã chéo chưa hỗ trợ: {a.symbol}", js, key, 2)
             try:
-                r = tv_mod.analyze(inst, now=a.now)
-            except ValueError as e:
+                r = tv_mod.analyze(inst)
+            except tv_mod.UnsupportedExchange as e:
                 return _fail(codes.CONFIG_ERROR, f"Lỗi cấu hình: {e}", js, key)
             if js:
                 print(json.dumps(_envelope(key, r.ok, r.reason_code, r.message, r.warnings, r.data),

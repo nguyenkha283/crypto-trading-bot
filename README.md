@@ -25,7 +25,7 @@ miễn phí, không cần khóa hay máy chủ MCP; gói `tradingview-mcp-server
 5. Mở Claude Code tại thư mục repo (không cần duyệt máy chủ MCP nào).
 6. Kỹ năng gọi CLI bằng `uv run python -m app.cli ...` nên **không cần kích hoạt môi trường ảo**.
    Kiểm tra nhanh: `uv run python -m app.cli market --symbol GOLD --json` và
-   `uv run python -m app.cli tv --symbol GOLD` (giá, ATR H1, xu hướng H4/H1/M15, kết luận, hỗ trợ/kháng cự).
+   `uv run python -m app.cli tv --symbol GOLD --json` (giá, ATR H1, xu hướng H4/H1/M15, kết luận, hỗ trợ/kháng cự).
 7. Hỏi thử: "phân tích GOLD", "phân tích EURUSD", "phân tích USDJPY". Kỹ năng `xm-analyst`
    (`.claude/skills/xm-analyst/SKILL.md`) sẽ gọi `uv run python -m app.cli tv` để lấy dữ liệu TradingView, kết luận
    và lọc mức giá, rồi trả lời theo khuôn cố định. Có giá XM (giá bán) thì thêm vào câu hỏi để kiểm lệch giá.
