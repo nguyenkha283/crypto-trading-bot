@@ -18,13 +18,12 @@ def test_yaml_has_tv_fields():
     assert all(i.tv_symbol and i.tv_exchange for i in cfg.instruments.values())
 
 
-def test_mcp_json_pinned():
-    j = json.loads((ROOT / ".mcp.json").read_text(encoding="utf-8"))
-    assert list(j["mcpServers"]) == ["tradingview"]
-    s = j["mcpServers"]["tradingview"]
-    assert s["command"] == "uvx"
-    assert s["args"] == ["--python", "3.12", "--from", "tradingview-mcp-server==0.8.1", "tradingview-mcp"]
-    assert s["env"] == {"TRADINGVIEW_MCP_STALE_TTL": "0"}  # tắt đệm dữ liệu cũ 6 giờ
+def test_no_broken_mcp_server():
+    # US-02b: tradingview-mcp-server bị gỡ khỏi PyPI; dữ liệu lấy bằng `app.cli tv`, không còn .mcp.json
+    assert not (ROOT / ".mcp.json").exists()
+    t = SKILL.read_text(encoding="utf-8")
+    for gone in ("multi_timeframe_analysis", "coin_analysis", "tradingview-mcp", "atr.value", "current_price"):
+        assert gone not in t, gone
 
 
 def test_skill_frontmatter():
@@ -39,20 +38,21 @@ def test_skill_frontmatter():
 def test_skill_content():
     from app import DISCLAIMER
     t = SKILL.read_text(encoding="utf-8")
-    for needle in ("multi_timeframe_analysis", "coin_analysis", "conclude", "levels", "deviation",
+    for needle in ("app.cli tv --symbol", "conclude", "levels", "deviation",
                    "python -m app.cli market", "config/instruments.yaml", "tv_symbol", "tv_exchange",
-                   "Chống bịa số", "không đưa mức giá", "Cấm", "trình duyệt", "Bullish", "Bearish",
-                   "Neutral", "bias", "atr.value", "rsi.value", "delayed", "GMT+7", "TRADINGVIEW_MCP_STALE_TTL",
-                   "độ trễ: không rõ", "uv run python -m app.cli", "bid", DISCLAIMER):
+                   "Chống bịa số", "không đưa mức giá", "Cấm", "trình duyệt", "NO_DATA", "DATA_DELAYED",
+                   "tv.conclusion", "tv.bias", "tv.atr_h1", "tv.rsi", "tv.realtime", "tv.fetched_vn",
+                   "tv.supports_mt5", "tv.resistances_mt5", "delayed", "GMT+7",
+                   "uv run python -m app.cli", "bid", DISCLAIMER):
         assert needle in t, needle
     for section in ("Kết luận:", "Lý do:", "Hỗ trợ:", "Kháng cự:", "Sai khi:", "Giá XM:", "Lưu ý:",
                     "giá TradingView có thể lệch giá XM; đối chiếu trên trang thi."):
         assert section in t, section
     assert "python -m app.cli" not in t.replace("uv run python -m app.cli", "")
     assert "<real-time" not in t and "real-time |" not in t
-    assert "không bao giờ in \"real-time\"" in t
+    assert "Không bao giờ tự ghi \"real-time\" khi `tv.realtime` không phải true" in t
     # market phải được gọi trước khi lấy dữ liệu
-    assert t.index("python -m app.cli market") < t.index("multi_timeframe_analysis(")
+    assert t.index("python -m app.cli market") < t.index("python -m app.cli tv --symbol")
     assert t.rstrip().endswith("`" + DISCLAIMER + "`")
 
 
@@ -88,7 +88,7 @@ def test_skill_description_triggers():
     for w in ("kế hoạch lệnh", "kế hoạch GOLD", "lot", "vào lệnh", "tính lot"):
         assert w in desc, w
     sec = t[t.index("## Kế hoạch lệnh"):t.index("## Chống bịa số")]
-    for w in ("sl_offset.sl_mt5", "rr.rr_display", "dev_mt5", "độ trễ: không rõ"):
+    for w in ("sl_offset.sl_mt5", "rr.rr_display", "dev_mt5", "tv.realtime", "tv.price_mt5", "tv.atr_h1"):
         assert w in sec, w
     r = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "plan|sl-offset" in r and "kế hoạch GOLD, equity 1040" in r
