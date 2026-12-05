@@ -9,27 +9,28 @@ Bot **chỉ gợi ý**; mọi lệnh do người dùng tự đặt bằng tay tr
 
 ## Trạng thái
 
-MVP gồm: tính lot an toàn (`risk`), phân tích đa khung (`conclude`, `levels`, `market`, `deviation`) và kế hoạch lệnh
+MVP gồm: tính lot an toàn (`risk`), phân tích đa khung (`tv`, `conclude`, `levels`, `market`, `deviation`) và kế hoạch lệnh
 (`plan`, `sl-offset`), kèm kỹ năng Claude Code `xm-analyst`. Phần deploy lên Oracle vẫn giữ nguyên.
 
 ## Dùng trên Windows (phân tích bằng Claude Code)
 
-Phần này dành cho máy Windows của người dùng (phiên cloud không chạy được máy chủ TradingView).
+Phần này dành cho máy Windows của người dùng. Dữ liệu TradingView lấy bằng lệnh `tv` của CLI (máy quét công khai,
+miễn phí, không cần khóa hay máy chủ MCP; gói `tradingview-mcp-server` cũ đã bị gỡ khỏi PyPI).
 
 1. Cài Python 3.12 từ python.org, tick **Add python.exe to PATH** khi cài.
 2. Cài uv, mở PowerShell và chạy:
    `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`
 3. Tải repo: `git clone https://github.com/nguyenkha283/crypto-trading-bot` rồi `cd crypto-trading-bot`.
 4. Tạo môi trường và cài thư viện: `uv venv`, sau đó `uv pip install -r requirements.txt`.
-5. Mở Claude Code tại thư mục repo. Lần đầu Claude Code hỏi có duyệt máy chủ MCP của dự án
-   `tradingview` (khai báo trong `.mcp.json`, ghim bản 0.8.1) thì chọn đồng ý.
+5. Mở Claude Code tại thư mục repo (không cần duyệt máy chủ MCP nào).
 6. Kỹ năng gọi CLI bằng `uv run python -m app.cli ...` nên **không cần kích hoạt môi trường ảo**.
-   Kiểm tra nhanh: `uv run python -m app.cli market --symbol GOLD --json`.
+   Kiểm tra nhanh: `uv run python -m app.cli market --symbol GOLD --json` và
+   `uv run python -m app.cli tv --symbol GOLD` (giá, ATR H1, xu hướng H4/H1/M15, kết luận, hỗ trợ/kháng cự).
 7. Hỏi thử: "phân tích GOLD", "phân tích EURUSD", "phân tích USDJPY". Kỹ năng `xm-analyst`
-   (`.claude/skills/xm-analyst/SKILL.md`) sẽ lấy dữ liệu TradingView, gọi `uv run python -m app.cli` để kết luận
+   (`.claude/skills/xm-analyst/SKILL.md`) sẽ gọi `uv run python -m app.cli tv` để lấy dữ liệu TradingView, kết luận
    và lọc mức giá, rồi trả lời theo khuôn cố định. Có giá XM (giá bán) thì thêm vào câu hỏi để kiểm lệch giá.
 
-Các lệnh CLI dùng được riêng: `uv run python -m app.cli conclude|levels|market|deviation|risk|plan|sl-offset ... --json`.
+Các lệnh CLI dùng được riêng: `uv run python -m app.cli tv|conclude|levels|market|deviation|risk|plan|sl-offset ... --json`.
 Hỏi kế hoạch: "kế hoạch GOLD, equity 1040, đỉnh 1060, giá XM 3575.4" (giá XM là giá BÁN, bắt buộc). Kỹ năng trả về
 loại lệnh, vào/SL/TP và lot (gõ y nguyên vào trang thi), R:R, lỗ nếu dính SL, biên còn lại và hạn hiệu lực giờ VN và giờ máy chủ XM.
 Bot chỉ gợi ý; bạn tự đặt lệnh trên trang thi.

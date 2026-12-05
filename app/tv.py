@@ -1,0 +1,190 @@
+"""Lấy dữ liệu phân tích từ máy quét công khai của TradingView (module DUY NHẤT của app/ dùng mạng).
+
+Chỉ gọi https://scanner.tradingview.com/<screener>/scan (POST JSON, không khóa, không gửi thông tin cá nhân).
+Không có dữ liệu thì trả lỗi NO_DATA, không trả số nào (luật chống bịa số).
+"""
+from __future__ import annotations
+
+import json
+import math
+import urllib.error
+import urllib.request
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+from typing import Callable, Dict, List, Optional
+
+from . import analysis, codes, session
+from .fmt import mt5_num
+from .instruments import Instrument
+
+SCAN_URL = "https://scanner.tradingview.com/{screener}/scan"
+SCREENERS = {"TVC": "cfd", "FX_IDC": "forex"}
+TIMEOUT_S = 10
+TFS = (("h4", "240"), ("h1", "60"), ("m15", "15"))
+PIVOT_KEYS = ("s3", "s2", "s1", "pivot", "r1", "r2", "r3")
+_PIVOT_COLS = ("S3", "S2", "S1", "Middle", "R1", "R2", "R3")
+PIVOT_RES = "15"  # pivot Classic gần giá; hậu tố |60 cho pivot quá xa để lọc 2 x ATR H1
+BIAS_THRESHOLD = Decimal("0.1")  # ngưỡng NEUTRAL của TradingView cho Recommend.All
+REALTIME_MODE = "streaming"
+
+COLUMNS: List[str] = (
+    ["close", "ATR|60"]
+    + [f"RSI|{tf}" for _, tf in TFS]
+    + [f"Recommend.All|{tf}" for _, tf in TFS]
+    + [f"Pivot.M.Classic.{c}|{PIVOT_RES}" for c in _PIVOT_COLS]
+    + ["update_mode", "time"]
+)
+VN = timezone(timedelta(hours=7))
+
+
+class NoData(Exception):
+    """Máy quét lỗi hoặc thiếu dữ liệu bắt buộc."""
+
+
+@dataclass
+class TvResult:
+    ok: bool
+    reason_code: str
+    message: str
+    warnings: List[str] = field(default_factory=list)
+    data: Optional[dict] = None
+
+
+Fetcher = Callable[[str, bytes], bytes]
+
+
+def _http_post(url: str, body: bytes) -> bytes:
+    req = urllib.request.Request(url, data=body, method="POST",
+                                 headers={"Content-Type": "application/json", "User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:
+        return r.read()
+
+
+def bias_from_score(score) -> str:
+    """Recommend.All > 0,1 → up; < -0,1 → down; còn lại flat."""
+    s = Decimal(str(score))
+    if s > BIAS_THRESHOLD:
+        return "up"
+    if s < -BIAS_THRESHOLD:
+        return "down"
+    return "flat"
+
+
+def _num(v) -> Optional[Decimal]:
+    """Số hữu hạn → Decimal; null / không phải số / NaN / vô cực → None."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    if isinstance(v, float) and not math.isfinite(v):
+        return None
+    return Decimal(str(v))
+
+
+def _q(d: Decimal, digits: int) -> Decimal:
+    return d.quantize(Decimal(1).scaleb(-digits))
+
+
+def scan(inst: Instrument, fetch: Fetcher = _http_post) -> Dict[str, object]:
+    """Gọi máy quét, trả dict cột → giá trị thô. Lỗi mạng/HTTP/JSON/không có mã → NoData."""
+    screener = SCREENERS.get(inst.tv_exchange)
+    if screener is None:
+        raise ValueError(f"tv_exchange {inst.tv_exchange!r} của {inst.symbol} chưa hỗ trợ (cần một trong {sorted(SCREENERS)})")
+    ticker = f"{inst.tv_exchange}:{inst.tv_symbol}"
+    body = json.dumps({"symbols": {"tickers": [ticker]}, "columns": COLUMNS}).encode()
+    try:
+        raw = fetch(SCAN_URL.format(screener=screener), body)
+        j = json.loads(raw)
+    except (urllib.error.URLError, OSError, TimeoutError, ValueError) as e:
+        raise NoData(f"không lấy được dữ liệu TradingView ({type(e).__name__})") from e
+    rows = j.get("data") if isinstance(j, dict) else None
+    if not isinstance(rows, list) or not rows:
+        raise NoData(f"TradingView không có dữ liệu cho {ticker}")
+    row = rows[0]
+    vals = row.get("d") if isinstance(row, dict) else None
+    if not isinstance(vals, list) or len(vals) != len(COLUMNS) or row.get("s") != ticker:
+        raise NoData(f"phản hồi TradingView không đúng dạng cho {ticker}")
+    return dict(zip(COLUMNS, vals))
+
+
+def analyze(inst: Instrument, now: Optional[datetime] = None, fetch: Fetcher = _http_post) -> TvResult:
+    now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    try:
+        cols = scan(inst, fetch)
+    except NoData as e:
+        return TvResult(False, codes.NO_DATA, f"Không có dữ liệu: {e}. Không đưa mức giá.")
+
+    price, atr = _num(cols["close"]), _num(cols["ATR|60"])
+    missing = []
+    if price is None or price <= 0:
+        missing.append("close")
+    if atr is None or atr <= 0:
+        missing.append("ATR|60")
+    scores = {}
+    for k, tf in TFS:
+        s = _num(cols[f"Recommend.All|{tf}"])
+        if s is None or abs(s) > 1:
+            missing.append(f"Recommend.All|{tf}")
+        scores[k] = s
+    if missing:
+        return TvResult(False, codes.NO_DATA,
+                        f"Không có dữ liệu: TradingView thiếu {', '.join(missing)}. Không đưa mức giá.")
+
+    dg = inst.digits
+    bias = {k: bias_from_score(s) for k, s in scores.items()}
+    conclusion = analysis.conclude(bias["h4"], bias["h1"], bias["m15"])
+    pivots = {}
+    for key, col in zip(PIVOT_KEYS, _PIVOT_COLS):
+        v = _num(cols[f"Pivot.M.Classic.{col}|{PIVOT_RES}"])
+        pivots[key] = _q(v, dg) if v is not None and v > 0 else None
+    price_q, atr_q = _q(price, dg), _q(atr, dg + 1)
+    sup, res = analysis.filter_levels(price_q, [v for v in pivots.values() if v is not None], atr_q)
+
+    mode = cols["update_mode"] if isinstance(cols["update_mode"], str) else None
+    market = session.market_status(inst.symbol, now)
+    # thị trường đóng thì máy quét vẫn có thể báo "streaming": giá chỉ là giá đóng cửa gần nhất
+    realtime = mode == REALTIME_MODE and market == session.OPEN
+    warnings = [] if realtime else [codes.DATA_DELAYED]
+    t = _num(cols["time"])
+    bar_time = (datetime.fromtimestamp(int(t), timezone.utc).isoformat() if t is not None and t > 0 else None)
+    rsi = {}
+    for k, tf in TFS:
+        r = _num(cols[f"RSI|{tf}"])
+        rsi[k] = float(r.quantize(Decimal("0.1"))) if r is not None else None
+
+    data = {
+        "symbol": inst.symbol, "source": f"{inst.tv_exchange}:{inst.tv_symbol}",
+        "screener": SCREENERS[inst.tv_exchange],
+        "fetched_utc": now.isoformat(), "fetched_vn": now.astimezone(VN).strftime("%H:%M %d/%m"),
+        "update_mode": mode, "market": market, "realtime": realtime, "bar_time_utc": bar_time,
+        "price": float(price_q), "price_mt5": mt5_num(price_q, dg),
+        "atr_h1": float(atr_q), "max_distance": float(analysis.ATR_MULT * atr_q),
+        "rsi": rsi, "score": {k: float(s.quantize(Decimal("0.001"))) for k, s in scores.items()},
+        "bias": bias, "conclusion": conclusion,
+        "pivots": {k: (float(v) if v is not None else None) for k, v in pivots.items()},
+        "supports": [float(x) for x in sup], "resistances": [float(x) for x in res],
+        "supports_mt5": [mt5_num(x, dg) for x in sup], "resistances_mt5": [mt5_num(x, dg) for x in res],
+    }
+    msg = f"Kết luận: {conclusion}."
+    if market != session.OPEN:
+        msg = "Thị trường đang đóng: giá là giá đóng cửa gần nhất, không phân tích như giá trực tiếp. " + msg
+    elif not realtime:
+        msg += f" Dữ liệu không phải thời gian thực (update_mode={mode!r})."
+    if not sup and not res:
+        msg += " Không còn mức nào trong 2 x ATR H1: không đưa mức giá."
+    return TvResult(True, codes.OK, msg, warnings, data)
+
+
+def to_text(r: TvResult) -> str:
+    if not r.ok:
+        return f"TỪ CHỐI [{r.reason_code}]: {r.message}"
+    d = r.data
+    rt = ("real-time" if d["realtime"] else
+          "THỊ TRƯỜNG ĐÓNG" if d["market"] != session.OPEN else f"DELAYED ({d['update_mode']})")
+    b = d["bias"]
+    return "\n".join([
+        f"{d['symbol']} — dữ liệu TradingView {d['source']}, lấy lúc {d['fetched_vn']} (giờ VN), {rt}",
+        f"Giá: {d['price_mt5']} · ATR H1: {d['atr_h1']} · RSI H4/H1/M15: {d['rsi']['h4']}/{d['rsi']['h1']}/{d['rsi']['m15']}",
+        f"Xu hướng H4/H1/M15: {b['h4']}/{b['h1']}/{b['m15']} → Kết luận: {d['conclusion']}",
+        f"Hỗ trợ: {', '.join(d['supports_mt5']) or 'không có'} · Kháng cự: {', '.join(d['resistances_mt5']) or 'không có'}",
+        r.message,
+    ])

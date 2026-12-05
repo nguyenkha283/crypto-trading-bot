@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal, InvalidOperation
 
 from . import DISCLAIMER, codes
-from . import analysis, plan as plan_mod, price_check, session
+from . import analysis, plan as plan_mod, price_check, session, tv as tv_mod
 from .fmt import mt5_num, vn
 from .instruments import InstrumentConfigError, load_config
 from .risk import RiskResult, calc_lot
@@ -109,6 +109,10 @@ def build_parser() -> argparse.ArgumentParser:
     pl.add_argument("--order", choices=("auto", "market"), default="auto")
     pl.add_argument("--allow-low-buffer", action="store_true", help="vẫn ra kế hoạch khi biên < 30%%")
     pl.add_argument("--now", type=_iso, default=None, help="ISO 8601 (mặc định: bây giờ)")
+    t = sub.add_parser("tv", help="Lấy dữ liệu TradingView (máy quét công khai) và kết luận đa khung")
+    t.add_argument("--symbol", required=True, help="mã XM, vd. GOLD")
+    t.add_argument("--now", type=_iso, default=None, help="giờ ghi nhận (ISO 8601), để test")
+    t.add_argument("--json", action="store_true")
     so = sub.add_parser("sl-offset", help="SL ngoài mức cản thêm max(spread, 0,5 x ATR H1)")
     so.add_argument("--symbol", required=True)
     so.add_argument("--side", choices=("buy", "sell"), required=True)
@@ -201,7 +205,7 @@ def _fail(code: str, msg: str, want_json: bool, key: str = "risk", exit_code: in
     return exit_code  # mã 2 chỉ dành cho "bị từ chối"
 
 
-NEW_CMDS = ("conclude", "levels", "market", "deviation")
+NEW_CMDS = ("conclude", "levels", "market", "deviation", "tv")
 PLAN_CMDS = {"plan": "plan", "sl-offset": "sl_offset"}
 MAX_ABS = Decimal("1e12")
 
@@ -248,6 +252,20 @@ def _run_new(a) -> int:
         cfg = load_config()
         if a.symbol not in cfg.instruments:
             return _fail(codes.UNSUPPORTED_SYMBOL, f"Mã không hỗ trợ: {a.symbol!r}", js, key, 2)
+        if key == "tv":
+            inst = cfg.instruments[a.symbol]
+            if inst.quote_type == "CROSS":
+                return _fail(codes.UNSUPPORTED_SYMBOL, f"Mã chéo chưa hỗ trợ: {a.symbol}", js, key, 2)
+            try:
+                r = tv_mod.analyze(inst, now=a.now)
+            except ValueError as e:
+                return _fail(codes.CONFIG_ERROR, f"Lỗi cấu hình: {e}", js, key)
+            if js:
+                print(json.dumps(_envelope(key, r.ok, r.reason_code, r.message, r.warnings, r.data),
+                                 ensure_ascii=False, indent=2))
+            else:
+                print(tv_mod.to_text(r) + "\n" + DISCLAIMER)
+            return 0 if r.ok else 2
         if key == "market":
             now = a.now or datetime.now(timezone.utc)
             st = session.market_status(a.symbol, now)
