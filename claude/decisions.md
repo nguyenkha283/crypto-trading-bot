@@ -4,6 +4,7 @@ Mới nhất ở trên. Mỗi dòng: ngày · quyết định · lý do.
 
 | Ngày | Quyết định | Lý do / ghi chú |
 |---|---|---|
+| 2026-12-05 | **Ngoại lệ tạm thời cho luật cứng số 1** (người dùng đồng ý "chỉ đọc" sau khi được báo rủi ro thể lệ): một phiên Claude được xem trang thi qua trình duyệt **đã đăng nhập sẵn trên máy người dùng** (Remote Control + Claude in Chrome), **chỉ đọc** 3 thông tin: Specification/margin 0.01 lot của 5 mã, giá mua/bán để tính spread, giờ máy chủ. Không bấm đặt/sửa/đóng lệnh, không nhập mật khẩu, không lưu gì từ trang ngoài 3 thông tin đó. Quyền bật tạm trên cây làm việc của phiên đó (không commit), gỡ ngay khi xong; `CLAUDE.md`, `.claude/settings.json` trên `main` giữ nguyên | Người dùng chốt; rủi ro: thể lệ XM cấm tự động hóa, chưa rõ có tính việc chỉ đọc |
 | 2026-12-01 | **Giai đoạn 2 xong.** US-03 merge (PR #5): review cuối Opus ĐẠT 7/7 AC + review cả 4 story, fuzz 20.000 ca không lệch lot/trần; pytest cuối trên `main` 154 passed (3.10, 3.12). Báo cáo: `claude/reports/MVP-build.md` | Autopilot 2.4 |
 | 2026-12-01 | US-03: thêm lệnh `sl-offset` (SL = mức ∓ max(spread, 0,5×ATR H1)); vào/SL/TP làm tròn theo `digits` trước khi tính (SL ra xa, TP về phía entry); giờ máy chủ XM GMT+2/+3 xấp xỉ theo lịch giờ hè Mỹ, `config/xm_server_time.yaml` `verified: false` — cổng trước 3.1 | Review US-03 |
 | 2026-12-01 | **US-02 merge** (PR #4): review Opus vòng 1 KHÔNG ĐẠT (dữ liệu cũ 6 giờ âm thầm, nhãn real-time giả), vòng 2 ĐẠT 7/7 AC; pytest 104 passed trên 3.10 và 3.12 | Autopilot 2.3 |
