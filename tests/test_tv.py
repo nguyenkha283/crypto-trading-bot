@@ -129,6 +129,7 @@ def test_wrong_ticker_in_reply_is_no_data():
     ({"ATR|60": -1.0}, "ATR|60"), ({"Recommend.All|60": None}, "Recommend.All|60"),
     ({"Recommend.All|15": "x"}, "Recommend.All|15"), ({"Recommend.All|240": 2.0}, "Recommend.All|240"),
     ({"close": True}, "close"), ({"close": 1e30}, "close"), ({"ATR|60": 1e30}, "ATR|60"),
+    ({"close": 1e-9}, "close"), ({"ATR|60": 0.0001}, "ATR|60"),
 ])
 def test_missing_required_field(row, field):
     r = tv.analyze(inst(), now=OPEN_NOW, fetch=fake(row))

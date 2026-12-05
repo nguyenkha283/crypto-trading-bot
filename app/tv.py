@@ -131,10 +131,14 @@ def analyze(inst: Instrument, now: Optional[datetime] = None, fetch: Optional[Fe
         return TvResult(False, codes.NO_DATA, f"Không có dữ liệu: {e}. Không đưa mức giá.")
 
     price, atr = _pos(cols["close"]), _pos(cols["ATR|60"])
+    dg = inst.digits
+    # kiểm SAU khi làm tròn: số dương rất nhỏ có thể tròn về 0
+    price_q = _q(price, dg) if price is not None else None
+    atr_q = _q(atr, dg + 1) if atr is not None else None
     missing = []
-    if price is None:
+    if not price_q:
         missing.append("close")
-    if atr is None:
+    if not atr_q:
         missing.append("ATR|60")
     scores = {}
     for k, tf in TFS:
@@ -146,14 +150,12 @@ def analyze(inst: Instrument, now: Optional[datetime] = None, fetch: Optional[Fe
         return TvResult(False, codes.NO_DATA,
                         f"Không có dữ liệu: TradingView thiếu {', '.join(missing)}. Không đưa mức giá.")
 
-    dg = inst.digits
     bias = {k: bias_from_score(s) for k, s in scores.items()}
     conclusion = analysis.conclude(bias["h4"], bias["h1"], bias["m15"])
     pivots = {}
     for key, col in zip(PIVOT_KEYS, _PIVOT_COLS):
         v = _pos(cols[f"Pivot.M.Classic.{col}|{PIVOT_RES}"])
         pivots[key] = _q(v, dg) if v is not None else None
-    price_q, atr_q = _q(price, dg), _q(atr, dg + 1)
     sup, res = analysis.filter_levels(price_q, [v for v in pivots.values() if v is not None], atr_q)
 
     mode = cols["update_mode"] if isinstance(cols["update_mode"], str) else None
