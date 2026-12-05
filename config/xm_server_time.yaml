@@ -1,7 +1,9 @@
-# Giờ máy chủ XM (giờ trên biểu đồ/trang thi). CHƯA XÁC NHẬN: đối chiếu với đồng hồ trên trang thi
-# trước bước 3.1, rồi đổi `verified: true`.
+# Giờ máy chủ XM (giờ trên biểu đồ/trang thi).
+# verified = giờ mùa đông đã đối chiếu: 05/12/2026 lệnh thử lúc 03:08 giờ VN hiện 22:08 ngày 04/12 giờ máy chủ -> GMT+2.
+# summer_verified = giờ hè (+3) chưa đối chiếu: kiểm lại sau Chủ nhật 14/03/2027 rồi đổi true.
 # Quy ước: GMT+2 mùa đông, GMT+3 khi Mỹ chuyển giờ hè (Chủ nhật thứ 2 tháng 3 -> Chủ nhật đầu tháng 11).
 # Mã tính xấp xỉ theo 00:00 UTC của hai ngày chuyển; sai lệch vài giờ quanh hai ngày đó là chấp nhận được.
-verified: false
+verified: true
+summer_verified: false
 winter_offset_hours: 2
 summer_offset_hours: 3

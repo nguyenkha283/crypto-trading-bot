@@ -140,7 +140,7 @@ def test_expiry_winter_and_summer():
 
 def test_dst_boundaries():
     tc = P.load_time_config()
-    assert tc["verified"] is False
+    assert tc["verified"] is True and tc["summer_verified"] is False
     u = lambda s: dt.datetime.fromisoformat(s)
     assert P.server_offset_hours(u("2026-03-07T12:00:00+00:00"), tc) == 2
     assert P.server_offset_hours(u("2026-03-08T12:00:00+00:00"), tc) == 3  # CN thứ 2 tháng 3 2026 = 8/3
@@ -232,3 +232,15 @@ def test_rr_extra_and_dev_mt5():
     assert r.reason_code == "RR_TOO_LOW" and r.extra["rr_display"] == "1,20"
     r = gold(symbol="EURUSD", entry="1.0974", sl="1.0950", tp="1.1030", tv_price="1.09740", xm_price="1.09741")
     assert r.plan["dev_mt5"] == "0.00001"
+
+
+def test_server_time_verified_winter_only():
+    # Đối chiếu 05/12/2026: 03:08 VN = 22:08 (04/12) giờ máy chủ -> GMT+2 mùa đông
+    tc = P.load_time_config()
+    t = dt.datetime.fromisoformat("2026-12-05T03:08:00+07:00").astimezone(dt.timezone.utc)
+    assert P.server_offset_hours(t, tc) == 2
+    w = gold()
+    assert w.plan["server_time_verified"] is True and "chưa xác nhận" not in P.to_text(w)
+    s = gold(now=dt.datetime.fromisoformat("2026-07-15T10:00:00+07:00"))
+    assert s.plan["server_offset_hours"] == 3 and s.plan["server_time_verified"] is False
+    assert "giờ máy chủ XM chưa xác nhận" in P.to_text(s)

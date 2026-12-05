@@ -215,7 +215,8 @@ def _plan(symbol, side, entry, sl, tp, tv_price, xm_price, equity, peak, open_ri
         "deviation": dv.dev, "dev_mt5": mt5_num(dv.dev, digits), "dev_spreads": dv.dev_spreads, "shifted": shifted,
         "spread": spread, "valid_hours": hours,
         "expires_vn": _fmt_time(exp_vn), "expires_server": _fmt_time(exp_srv),
-        "server_offset_hours": off, "server_time_verified": bool(tcfg["verified"]),
+        "server_offset_hours": off, "server_time_verified": bool(tcfg["verified"]) and (
+            off == int(tcfg["winter_offset_hours"]) or bool(tcfg.get("summer_verified", False))),
     }
     return PlanResult(True, reason, "Kế hoạch lệnh hợp lệ.", warnings, p, risk)
 
