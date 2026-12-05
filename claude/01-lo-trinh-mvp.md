@@ -10,7 +10,7 @@ Repo: `nguyenkha283/crypto-trading-bot` · Câu mở đầu từng phiên: `clau
 
 **Bắt đầu:** mở phiên **"S8 · Điều phối"** (Opus 5.5, medium) trong project này, dán câu mở đầu S8. Mọi câu "Dán vào S8" bên dưới gửi vào phiên đó. Repo mới hoặc ý tưởng brainstorm thì mang sang **S0**; ý tưởng đáng làm S0 ghi vào `claude/ideas.md` để S8 xếp vào kế hoạch.
 
-**Đang ở:** bước 1.3 và giai đoạn 2 **xong 01/12** (autopilot, xem `claude/reports/MVP-build.md`). Tiếp theo: cổng đối chiếu *Specification* rồi bước 3.1.
+**Đang ở:** bước 1.3 và giai đoạn 2 **xong 01/12** (autopilot, xem `claude/reports/MVP-build.md`). 05/12: Spec đã đối chiếu (`verified: true`, bước lot 0.001), giờ máy chủ mùa đông GMT+2 xác nhận, đòn bẩy 1:100; US-02b merge (PR #6): dữ liệu TradingView lấy bằng `python -m app.cli tv` (gói MCP cũ bị gỡ), ATR có đủ 5 mã. **Còn lại trước 3.1:** đo bid/ask GBPUSD, USDJPY, AUDUSD khi thị trường mở.
 
 ---
 
