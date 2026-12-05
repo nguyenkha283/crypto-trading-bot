@@ -17,14 +17,14 @@ def test_gold_basic():
 
 def test_eurusd():
     r = calc_lot("EURUSD", 1000, 1000, "1.0974", "1.0954")
-    assert r.loss_per_lot == 219 and r.lot == D("0.22")
-    assert round(r.margin, 2) == D("241.43")
+    assert r.loss_per_lot == 219 and r.lot == D("0.228")
+    assert round(r.margin, 2) == D("250.21")
 
 
 def test_usdjpy_at_sl_price():
     r = calc_lot("USDJPY", 1000, 1000, "150.00", "149.50", spread=0)
-    assert round(r.loss_per_lot, 2) == D("334.45") and r.lot == D("0.14")
-    assert round(r.loss_at_sl, 2) == D("46.82") and r.margin == 140
+    assert round(r.loss_per_lot, 2) == D("334.45") and r.lot == D("0.149")
+    assert round(r.loss_at_sl, 2) == D("49.83") and r.margin == 149
 
 
 def test_new_peak():
@@ -62,7 +62,7 @@ def test_lot_below_min():
 def test_margin_limited():
     r = calc_lot("GOLD", 1000, 1000, "3575", "3570", free_margin=200)
     assert r.ok and r.reason_code == "MARGIN_LIMITED" and codes.MARGIN_LIMITED in r.warnings
-    assert r.lot == D("0.05") and r.margin == D("178.75")
+    assert r.lot == D("0.055") and r.margin == D("196.625")
 
 
 def test_margin_so_small_lot_below_min():
@@ -87,8 +87,8 @@ def test_buffer_low_boundary():
 def test_us03_case():
     r = calc_lot("GOLD", 1040, 1060, "3575.3", "3565")
     assert r.buffer == 192 and round(r.buffer_pct, 2) == D("90.57")
-    assert r.lot == D("0.04") and r.loss_at_sl == D("43.40")
-    assert round(r.loss_pct_of_buffer, 1) == D("22.6")
+    assert r.lot == D("0.044") and r.loss_at_sl == D("47.74")
+    assert round(r.loss_pct_of_buffer, 2) == D("24.86")
 
 
 @pytest.mark.parametrize("sym", ["EURGBP", "FOO"])
@@ -103,7 +103,7 @@ def test_bad_levels():
 
 def test_risk_pct_cap_respected():
     r = calc_lot("GOLD", 1000, 1000, "3575", "3570", risk_pct="0.10")
-    assert r.loss_at_sl <= D("20") and r.lot == D("0.03")
+    assert r.loss_at_sl <= D("20") and r.lot == D("0.036")
 
 
 def test_spread_override_and_default():

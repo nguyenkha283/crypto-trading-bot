@@ -18,7 +18,7 @@ def test_gold_basic():
     r = j["risk"]
     assert r["lot"] == 0.09 and r["buffer"] == 200 and r["buffer_pct"] == 100
     assert r["budget"] == 50 and r["loss_per_lot"] == 555 and r["loss_at_sl"] == 49.95
-    assert r["margin"] == 321.75 and r["verified"] is False and isinstance(r["lot"], float)
+    assert r["margin"] == 321.75 and r["verified"] is True and isinstance(r["lot"], float)
     assert j["warnings"] == []
 
 
@@ -26,15 +26,15 @@ def test_usdjpy():
     code, j = run("--symbol", "USDJPY", "--equity", "1000", "--peak", "1000", "--entry", "150.00",
                   "--sl", "149.50", "--spread", "0")
     r = j["risk"]
-    assert code == 0 and r["lot"] == 0.14 and r["loss_per_lot"] == 334.45
-    assert r["loss_at_sl"] == 46.82 and r["margin"] == 140
+    assert code == 0 and r["lot"] == 0.149 and r["loss_per_lot"] == 334.45
+    assert r["loss_at_sl"] == 49.83 and r["margin"] == 149
 
 
 def test_margin_limited():
     code, j = run("--symbol", "GOLD", "--equity", "1000", "--peak", "1000", "--entry", "3575",
                   "--sl", "3570", "--free-margin", "200")
     assert code == 0 and j["reason_code"] == "MARGIN_LIMITED" and "MARGIN_LIMITED" in j["warnings"]
-    assert j["risk"]["lot"] == 0.05 and j["risk"]["margin"] == 178.75
+    assert j["risk"]["lot"] == 0.055 and j["risk"]["margin"] == 196.63
 
 
 def test_breach_refused_exit_2():
@@ -45,8 +45,8 @@ def test_breach_refused_exit_2():
 def test_us03_case_and_peak_raised_buffer_low():
     code, j = run("--symbol", "GOLD", "--equity", "1040", "--peak", "1060", "--entry", "3575.3", "--sl", "3565")
     r = j["risk"]
-    assert code == 0 and r["lot"] == 0.04 and r["buffer"] == 192 and r["buffer_pct"] == 90.56
-    assert r["loss_at_sl"] == 43.4
+    assert code == 0 and r["lot"] == 0.044 and r["buffer"] == 192 and r["buffer_pct"] == 90.56
+    assert r["loss_at_sl"] == 47.74
     code, j = run("--symbol", "GOLD", "--equity", "850", "--peak", "800", "--entry", "3575", "--sl", "3570")
     assert "PEAK_RAISED" in j["warnings"] and "BUFFER_LOW" in j["warnings"]
 

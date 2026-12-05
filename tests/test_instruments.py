@@ -9,8 +9,8 @@ from app.instruments import InstrumentConfigError, load_config
 def test_default_yaml_header_and_symbols():
     cfg = load_config()
     assert cfg.account_type == "Standard"
-    assert cfg.verified is False
-    assert cfg.verified_on is None
+    assert cfg.verified is True
+    assert str(cfg.verified_on) == "2026-12-05"
     assert set(cfg.instruments) == {"GOLD", "EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "EURGBP"}
 
 
@@ -25,8 +25,10 @@ def test_fields_and_tv_mapping():
     assert i["GOLD"].spread_ref == Decimal("0.55") and i["GOLD"].spread_verified
     for s in ("GBPUSD", "USDJPY", "AUDUSD"):
         assert i[s].spread_verified is False
-    for inst in i.values():
-        assert inst.lot_step == Decimal("0.01") and inst.min_lot == Decimal("0.01")
+    for s, inst in i.items():  # Spec thật 05/12: bước 0.001, tối thiểu 0.01 (EURGBP chưa đối chiếu)
+        assert inst.lot_step == (Decimal("0.01") if s == "EURGBP" else Decimal("0.001"))
+        assert inst.min_lot == Decimal("0.01")
+    assert i["AUDUSD"].spread_ref >= Decimal("0.00023")  # không thấp hơn spread tối thiểu XM
 
 
 def _write(tmp_path, mutate):

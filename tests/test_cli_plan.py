@@ -27,12 +27,12 @@ def test_main():
     code, j = run(BASE)
     assert code == 0 and j["ok"] and j["schema_version"] == "1" and j["reason_code"] == "OK"
     p = j["plan"]
-    assert p["order_type"] == "MARKET" and p["lot_mt5"] == "0.04" and p["lot"] == 0.04
-    assert p["loss_at_sl"] == 43.4 and p["rr_display"] == "1,94" and p["buffer_after"] == 148.6
+    assert p["order_type"] == "MARKET" and p["lot_mt5"] == "0.044" and p["lot"] == 0.044
+    assert p["loss_at_sl"] == 47.74 and p["rr_display"] == "1,94" and p["buffer_after"] == 144.26
     assert p["entry_mt5"] == "3575.30" and p["sl_mt5"] == "3565.00" and p["tp_mt5"] == "3597.00"
     assert p["expires_vn"] == "03:40 29/11" and p["expires_server"] == "22:40 28/11"
     assert p["shifted"] is False and p["dev_spreads"] == 0.727 and p["deviation"] == 0.4
-    assert p["risk"]["lot"] == 0.04 and p["risk"]["buffer"] == 192
+    assert p["risk"]["lot"] == 0.044 and p["risk"]["buffer"] == 192
     assert j["disclaimer"] and j["warnings"] == []
 
 

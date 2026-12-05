@@ -21,8 +21,8 @@ def test_main_example():
     r = gold()
     p = r.plan
     assert r.ok and r.reason_code == "OK" and p["order_type"] == "MARKET"
-    assert p["lot_mt5"] == "0.04" and r.risk.loss_at_sl == D("43.4")
-    assert p["rr_display"] == "1,94" and p["buffer_after"] == D("148.6")
+    assert p["lot_mt5"] == "0.044" and r.risk.loss_at_sl == D("47.74")
+    assert p["rr_display"] == "1,94" and p["buffer_after"] == D("144.26")
     assert (p["entry_mt5"], p["sl_mt5"], p["tp_mt5"]) == ("3575.30", "3565.00", "3597.00")
     assert p["expires_vn"] == "03:40 29/11" and p["expires_server"] == "22:40 28/11"
     assert p["shifted"] is False and r.warnings == []
@@ -158,7 +158,7 @@ def test_formats(sym, side, e, s, t, xm, exp):
     assert r.ok, r.message
     p = r.plan
     assert (p["entry_mt5"], p["sl_mt5"], p["tp_mt5"]) == exp
-    assert "," not in p["entry_mt5"] + p["lot_mt5"] and len(p["lot_mt5"].split(".")[1]) == 2
+    assert "," not in p["entry_mt5"] + p["lot_mt5"] and len(p["lot_mt5"].split(".")[1]) == 3
     text = P.to_text(r)
     assert f"Vào: {exp[0]} · SL: {exp[1]} · TP: {exp[2]}" in text
 
@@ -166,8 +166,8 @@ def test_formats(sym, side, e, s, t, xm, exp):
 def test_text_template():
     t = P.to_text(gold())
     for line in ("KẾ HOẠCH LỆNH — GOLD (tên trên XM)", "Loại: MARKET · Hướng: MUA",
-                 "Khối lượng: 0.04 lot · Lỗ nếu dính SL: 43,40 USD (22,6% biên) · R:R 1,94",
-                 "Biên còn lại sau lệnh: 148,60 USD",
+                 "Khối lượng: 0.044 lot · Lỗ nếu dính SL: 47,74 USD (24,9% biên) · R:R 1,94",
+                 "Biên còn lại sau lệnh: 144,26 USD",
                  "Hiệu lực đến: 03:40 29/11 giờ VN = 22:40 28/11 giờ máy chủ XM — quá giờ thì bỏ",
                  "Trước khi đặt: kiểm tra giá MUA/BÁN trên trang thi; lệch > 1 spread thì hỏi lại."):
         assert line in t

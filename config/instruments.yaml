@@ -1,14 +1,14 @@
 # Cổng trước bước 3.1: đối chiếu Specification từng mã trên tài khoản thi, điền lại, đổi `verified: true` và ngày đối chiếu.
 account_type: Standard
-verified: false
-verified_on: null
+verified: true
+verified_on: 2026-12-05   # đối chiếu Spec trên app XM (MT5 Standard), ảnh người dùng gửi; đòn bẩy app ghi 200/mã, bot vẫn tính margin theo 1:100 (bảo thủ) đến khi xác nhận đòn bẩy tài khoản
 
 # spread_ref tính bằng ĐƠN VỊ GIÁ (không phải pip). Giá entry/sl là giá bán (bid).
 symbols:
   GOLD:
     quote_type: XXXUSD
     contract_size: 100
-    lot_step: 0.01
+    lot_step: 0.001
     min_lot: 0.01
     digits: 2
     spread_ref: 0.55
@@ -18,7 +18,7 @@ symbols:
   EURUSD:
     quote_type: XXXUSD
     contract_size: 100000
-    lot_step: 0.01
+    lot_step: 0.001
     min_lot: 0.01
     digits: 5
     spread_ref: 0.00019
@@ -28,7 +28,7 @@ symbols:
   GBPUSD:
     quote_type: XXXUSD
     contract_size: 100000
-    lot_step: 0.01
+    lot_step: 0.001
     min_lot: 0.01
     digits: 5
     spread_ref: 0.00023   # ước lượng
@@ -38,7 +38,7 @@ symbols:
   USDJPY:
     quote_type: USDXXX
     contract_size: 100000
-    lot_step: 0.01
+    lot_step: 0.001
     min_lot: 0.01
     digits: 3
     spread_ref: 0.020     # ước lượng
@@ -48,10 +48,10 @@ symbols:
   AUDUSD:
     quote_type: XXXUSD
     contract_size: 100000
-    lot_step: 0.01
+    lot_step: 0.001
     min_lot: 0.01
     digits: 5
-    spread_ref: 0.00019   # ước lượng
+    spread_ref: 0.00023   # ước lượng = spread tối thiểu XM (2.3 pip, 05/12); chưa đo bid/ask
     spread_verified: false
     tv_symbol: AUDUSD
     tv_exchange: FX_IDC
