@@ -16,3 +16,6 @@ data/*.sqlite
 # Log
 logs/
 *.log
+
+# Đệm lịch kinh tế (US-14), tự sinh
+data/cache/

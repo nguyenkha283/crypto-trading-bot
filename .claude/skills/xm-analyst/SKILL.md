@@ -46,6 +46,18 @@ Lệnh này tự đọc máy quét công khai của TradingView (không cần kh
 **Cấm** mọi công cụ trình duyệt (đọc trang web, tự động hóa trình duyệt) và mọi nguồn dữ liệu khác để "cứu" khi `tv` lỗi.
 Các lệnh rời `conclude` và `levels` vẫn còn để kiểm tay, không cần gọi lại khi đã có kết quả `tv`.
 
+## Bước 3b. Tin sắp ra (lịch kinh tế)
+
+```
+uv run python -m app.cli news-calendar --symbol GOLD --hours 24 --json
+```
+
+Đọc `news_calendar.events` (đã lọc theo đồng tiền của mã, có `time_vn`, `minutes_from_now`). Chỉ lấy tin `impact` = `High` trong 24 giờ tới
+(`minutes_from_now` > 0) cho dòng `Tin sắp ra: <title> (<currency>) <time_vn> giờ VN`; nhiều tin thì liệt kê, gần nhất trước.
+Không có tin High thì ghi `Tin sắp ra: không có tin mạnh trong 24 giờ tới`. `news_calendar.holiday_today` true (hoặc `tv` có cảnh báo `HOLIDAY`):
+ghi "hôm nay là ngày lễ của một đồng tiền của mã: thanh khoản mỏng, dữ liệu có thể không thời gian thực"; `tv.realtime` khi đó là false, không ghi "real-time".
+Lệnh trả `NO_DATA` (lịch không lấy được): ghi `Tin sắp ra: không kiểm được lịch tin`, **không tự đoán** tin nào, vẫn phân tích tiếp.
+
 ## Bước 4. Số phải gõ lại đúng như CLI in ra
 
 Không làm tròn, không cộng trừ, không tự tính khoảng cách hay mức mới.
@@ -88,10 +100,11 @@ Quy tắc chọn mức (viết sẵn, không tự nghĩ thêm):
 
 | `ok` / `reason_code` | Việc cần làm |
 |---|---|
-| `true` / `OK` hoặc `MARGIN_LIMITED` | điền khuôn kế hoạch; `warnings` có gì thì ghi cảnh báo đó (`PRICE_DEVIATION`: đã dời mức, `MARGIN_LIMITED`, `BUFFER_LOW`) |
+| `true` / `OK` hoặc `MARGIN_LIMITED` | điền khuôn kế hoạch; `warnings` có gì thì ghi cảnh báo đó (`PRICE_DEVIATION`: đã dời mức, `MARGIN_LIMITED`, `BUFFER_LOW`, `NEWS_SOON`: nêu tên tin và giờ VN từ `message`, `HOLIDAY`: thanh khoản mỏng, `NEWS_UNKNOWN`: ghi rõ "không kiểm được lịch tin", `NEWS_BLACKOUT` chỉ khi đã ghi đè) |
 | `false` / `RR_TOO_LOW` | thử TP kế tiếp; hết mức thì không có kế hoạch, nêu R:R lấy từ `rr.rr_display` (cấp ngoài của JSON), không đọc từ `message` |
 | `false` / `PRICE_DEVIATION` | "dữ liệu lệch hoặc cũ, hỏi lại sau 1-2 phút", không đưa kế hoạch |
 | `false` / `BUFFER_LOW` | "biên dưới 30%, chỉ nên giảm hoặc đóng vị thế"; không đưa kế hoạch trừ khi người dùng ghi đè |
+| `false` / `NEWS_BLACKOUT` | "có tin mạnh trong ±15 phút" (nêu tên tin và giờ VN từ `news.next_high` / `message`); không đưa kế hoạch trừ khi người dùng tự yêu cầu ghi đè (`--allow-news`) |
 | `false` / `BREACHED`, `BUDGET_EXHAUSTED`, `LOT_BELOW_MIN`, `BAD_LEVELS`, `UNSUPPORTED_SYMBOL` | nêu `message`, không đưa kế hoạch |
 | `false` / `BAD_INPUT`, `CONFIG_ERROR` | nêu lỗi, kiểm tra lại đầu vào; không đưa kế hoạch |
 
@@ -123,6 +136,7 @@ không dùng số nhớ từ trước, không thử nguồn khác để "cứu".
 ```
 <MÃ> — <HH:MM DD/MM> (giờ VN) · dữ liệu: TradingView <tv.source>, lấy lúc <tv.fetched_vn>, <độ mới theo tv.realtime / tv.market, xem bước 3>
 Kết luận: TĂNG | GIẢM | ĐỨNG NGOÀI
+Tin sắp ra: <tin High 24 giờ tới từ `news-calendar`: tên (đồng tiền) giờ VN; hoặc "không có tin mạnh"; hoặc "không kiểm được lịch tin">
 Lý do: 2–3 gạch đầu dòng (`tv.bias` H4/H1/M15, `tv.rsi`, `tv.atr_h1`)
 Hỗ trợ: …, … · Kháng cự: …, …
 Sai khi: <điều kiện làm nhận định sai>

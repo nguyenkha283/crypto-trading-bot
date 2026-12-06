@@ -12,7 +12,7 @@ NOW = dt.datetime.fromisoformat("2026-11-28T23:40:00+07:00")
 
 def gold(**kw):
     a = dict(symbol="GOLD", side="buy", entry="3575.3", sl="3565", tp="3597", tv_price="3575.0",
-             xm_price="3575.4", equity="1040", peak="1060", now=NOW)
+             xm_price="3575.4", equity="1040", peak="1060", now=NOW, news_check=False)  # US-14: không mạng
     a.update(kw)
     return P.plan(**a)
 

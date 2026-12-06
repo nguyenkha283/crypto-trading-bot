@@ -10,7 +10,8 @@ BASE = ["--symbol", "GOLD", "--side", "buy", "--entry", "3575.3", "--sl", "3565"
 
 
 def run(args, cmd="plan", js=True):
-    p = subprocess.run([sys.executable, "-m", "app.cli", cmd, *args] + (["--json"] if js else []),
+    extra = ["--no-news-check"] if cmd == "plan" else []  # US-14: test không gọi mạng
+    p = subprocess.run([sys.executable, "-m", "app.cli", cmd, *args, *extra] + (["--json"] if js else []),
                        cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
     return p.returncode, (json.loads(p.stdout) if js else p.stdout)
 

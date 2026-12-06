@@ -2,7 +2,8 @@
 
 Giá entry/sl/tp/xm_price là giá BÁN (bid) của XM. `now` được truyền vào để test.
 Thứ tự xử lý, dừng ở luật đầu tiên bị vi phạm:
-mã -> lệch giá -> logic mức -> loại lệnh -> R:R -> lot (risk.calc_lot) -> biên < 30% -> hạn hiệu lực.
+mã -> lệch giá -> logic mức -> loại lệnh -> R:R -> lot (risk.calc_lot) -> biên < 30% -> hạn hiệu lực
+-> lịch tin (US-14: NEWS_BLACKOUT từ chối; NEWS_SOON/HOLIDAY/NEWS_UNKNOWN chỉ cảnh báo).
 """
 from __future__ import annotations
 
@@ -14,7 +15,7 @@ from typing import List, Optional
 
 import yaml
 
-from . import codes, price_check
+from . import codes, econ_calendar, price_check
 from .fmt import floor_dp, mt5_num, vn
 from .instruments import InstrumentsConfig, load_config
 from .risk import RiskResult, calc_lot
@@ -24,6 +25,8 @@ MIN_RR = D("1.5")
 TIME_CONFIG_PATH = Path(__file__).resolve().parent.parent / "config" / "xm_server_time.yaml"
 VN_TZ = _dt.timezone(_dt.timedelta(hours=7))
 MAX_ABS = D("1e9")
+BLACKOUT_S = 15 * 60  # tin High trong ±15 phút (đúng 15 phút vẫn chặn)
+NEWS_LOOKAHEAD_H = 24
 
 
 @dataclass
@@ -35,6 +38,7 @@ class PlanResult:
     plan: Optional[dict] = None
     risk: Optional[RiskResult] = None
     extra: Optional[dict] = None  # vd. rr/rr_display khi RR_TOO_LOW
+    news: Optional[dict] = None   # {checked, blackout, next_high, holiday}; None khi --no-news-check
 
 
 def _nth_sunday(year: int, month: int, n: int) -> _dt.date:
@@ -86,22 +90,25 @@ def sl_offset(symbol, side, level, atr_h1, config: Optional[InstrumentsConfig] =
             "offset": off, "sl": sl, "sl_mt5": mt5_num(sl, inst.digits), "digits": inst.digits}
 
 
-def _refuse(code, msg, warnings=(), risk=None) -> PlanResult:
-    return PlanResult(False, code, msg, list(warnings), None, risk)
+def _refuse(code, msg, warnings=(), risk=None, news=None) -> PlanResult:
+    return PlanResult(False, code, msg, list(warnings), None, risk, news=news)
 
 
 def plan(symbol, side, entry, sl, tp, tv_price, xm_price, equity, peak, *, open_risk=0,
          free_margin=None, valid_hours=4, order="auto", allow_low_buffer=False,
          now: Optional[_dt.datetime] = None, config: Optional[InstrumentsConfig] = None,
-         time_config: Optional[dict] = None) -> PlanResult:
+         time_config: Optional[dict] = None, news_check: bool = True, allow_news: bool = False,
+         news_fetch=None) -> PlanResult:
     with localcontext() as ctx:
         ctx.prec = 40
         return _plan(symbol, side, entry, sl, tp, tv_price, xm_price, equity, peak, open_risk,
-                     free_margin, valid_hours, order, allow_low_buffer, now, config, time_config)
+                     free_margin, valid_hours, order, allow_low_buffer, now, config, time_config,
+                     news_check, allow_news, news_fetch)
 
 
 def _plan(symbol, side, entry, sl, tp, tv_price, xm_price, equity, peak, open_risk, free_margin,
-          valid_hours, order, allow_low_buffer, now, config, time_config) -> PlanResult:
+          valid_hours, order, allow_low_buffer, now, config, time_config, news_check=False,
+          allow_news=False, news_fetch=None) -> PlanResult:
     cfg = config or load_config()
     sym = str(symbol).strip().upper()
     side = str(side).strip().lower()
@@ -200,6 +207,14 @@ def _plan(symbol, side, entry, sl, tp, tv_price, xm_price, equity, peak, open_ri
     exp_vn = exp_utc.astimezone(VN_TZ)
     exp_srv = exp_utc.astimezone(_dt.timezone(_dt.timedelta(hours=off)))
 
+    # 10. lịch tin (sau mọi luật cũ, trước khi trả ok)
+    news, news_msg = None, ""
+    if news_check:
+        news, news_warns, news_msg, blocked = _check_news(sym, now, float(hours), cfg, news_fetch, allow_news)
+        if blocked:
+            return _refuse(codes.NEWS_BLACKOUT, blocked, warnings, risk, news)
+        warnings += [w for w in news_warns if w not in warnings]
+
     digits = inst.digits
     lot_dp = max(0, -inst.lot_step.as_tuple().exponent)
     buffer_after = risk.buffer - risk.loss_at_sl
@@ -218,7 +233,42 @@ def _plan(symbol, side, entry, sl, tp, tv_price, xm_price, equity, peak, open_ri
         "server_offset_hours": off, "server_time_verified": bool(tcfg["verified"]) and (
             off == int(tcfg["winter_offset_hours"]) or bool(tcfg.get("summer_verified", False))),
     }
-    return PlanResult(True, reason, "Kế hoạch lệnh hợp lệ.", warnings, p, risk)
+    if news is not None:
+        p["news"] = news
+    return PlanResult(True, reason, "Kế hoạch lệnh hợp lệ." + news_msg, warnings, p, risk, news=news)
+
+
+def _check_news(sym, now, hours, cfg, fetch, allow_news):
+    """-> (news, warnings, thông điệp thêm, lý do chặn hoặc ""). Lịch lỗi → NEWS_UNKNOWN, không chặn."""
+    news = {"checked": False, "blackout": False, "next_high": None, "holiday": False}
+    try:
+        cal = econ_calendar.load(fetch)
+        rows = econ_calendar.events(sym, now, max(NEWS_LOOKAHEAD_H, hours), BLACKOUT_S / 3600, cal=cal, config=cfg)
+        holiday = econ_calendar.holiday_today(sym, now, cal=cal, config=cfg)
+    except econ_calendar.CalendarError:
+        return (news, [codes.NEWS_UNKNOWN],
+                " Không kiểm được lịch tin (NEWS_UNKNOWN): tự kiểm tin trước khi đặt lệnh.", "")
+    high = [r for r in rows if r["impact"] == "High"]
+    black = [r for r in high if abs(r["_seconds"]) <= BLACKOUT_S]
+    soon = [r for r in high if BLACKOUT_S < r["_seconds"] <= hours * 3600]
+    nxt = next((r for r in high if r["_seconds"] > 0), None)
+    news.update(checked=True, blackout=bool(black), holiday=holiday,
+                next_high=econ_calendar.public([nxt])[0] if nxt else None)
+    desc = lambda rs: "; ".join(f"{r['title']} ({r['currency']}) {r['time_vn']} giờ VN" for r in rs)
+    warns, msg = [], ""
+    if black:
+        if not allow_news:
+            return news, [], "", (f"Tin mạnh trong ±15 phút: {desc(black)}. Không vào lệnh quanh tin "
+                                  "(ghi đè bằng --allow-news nếu tự chịu).")
+        warns.append(codes.NEWS_BLACKOUT)
+        msg += f" Cảnh báo: đang trong ±15 phút quanh tin mạnh ({desc(black)}), đã ghi đè."
+    if soon:
+        warns.append(codes.NEWS_SOON)
+        msg += f" Cảnh báo: tin mạnh sắp ra trong hạn hiệu lực: {desc(soon)}."
+    if holiday:
+        warns.append(codes.HOLIDAY)
+        msg += " Cảnh báo: hôm nay là ngày lễ của một đồng tiền của mã: thanh khoản mỏng, dữ liệu có thể không thời gian thực."
+    return news, warns, msg, ""
 
 
 def to_text(res: PlanResult) -> str:
@@ -243,6 +293,8 @@ def to_text(res: PlanResult) -> str:
         L.append("Cảnh báo: lot đã giảm cho vừa margin khả dụng (MARGIN_LIMITED).")
     if codes.BUFFER_LOW in res.warnings:
         L.append("Cảnh báo: biên còn dưới 30%, chỉ nên giảm hoặc đóng vị thế (BUFFER_LOW, đã ghi đè).")
+    if res.message != "Kế hoạch lệnh hợp lệ.":
+        L.append(res.message[len("Kế hoạch lệnh hợp lệ."):].strip())
     if not p["server_time_verified"]:
         L.append("Lưu ý: giờ máy chủ XM chưa xác nhận; đối chiếu đồng hồ trên trang thi.")
     return "\n".join(L)
