@@ -184,7 +184,7 @@ def test_stats_from_trades_hand_values():
     assert s["ci95_pct"] == [26.3, 55.4]
     # kỳ vọng = (16 x 1,5 - 24)/40 = 0 ; ss = 16 x 2,25 + 24 x 1 = 60 ; SE = sqrt(60/39/40) = 0,196
     assert s["expectancy_r"] == 0.0 and s["se_r"] == pytest.approx(math.sqrt(60 / 39 / 40), abs=1e-3)
-    assert s["summary"].startswith("Thống kê quá khứ (n=40): chạm TP trước SL 40,0% (Wilson 95%: 26,3-55,4%)")
+    assert s["summary"].startswith("Thống kê quá khứ (lệnh mua, n=40): chạm TP trước SL 40,0% (Wilson 95%: 26,3-55,4%)")
     assert s["note"] == "Thống kê quá khứ, không phải dự báo" and s["edge_status"] == "unproven"
 
 
@@ -262,10 +262,11 @@ def test_probability_module_has_no_network_imports():
 def test_cache_hit_stats():
     assert pb.cache_hit_stats(None) is None
     assert pb.cache_hit_stats({"trades": 50, "wins": None}) is None
-    assert pb.cache_hit_stats({"trades": 12, "wins": 5}) == {"n": 12, "status": "FEW_TRADES", "hit_rate_pct": None,
-                                                            "ci95_pct": None}
+    assert pb.cache_hit_stats({"trades": 12, "wins": 5}) == {
+        "side": "both", "n": 12, "status": "FEW_TRADES", "hit_rate_pct": None, "ci95_pct": None, "note": pb.NOTE}
     r = pb.cache_hit_stats({"trades": 100, "wins": 50})
     assert r["hit_rate_pct"] == 50.0 and r["ci95_pct"] == [40.4, 59.6]
+    assert r["side"] == "both" and r["note"] == "Thống kê quá khứ, không phải dự báo"
 
 
 def test_read_cache_exposes_wins(tmp_path):
@@ -339,21 +340,25 @@ def test_cli_plan_history_null_without_cache_and_numbers_unchanged(monkeypatch):
     assert code == 0 and j["plan"]["history"] is None and j["warnings"] == [codes.HISTORY_UNAVAILABLE]
     code, out = run_cli(PLAN_ARGS[:-1])
     assert "HISTORY_UNAVAILABLE" in out or "không đủ dữ liệu" in out
-    base = {k: v for k, v in j["plan"].items() if k != "history"}
-    assert base["lot_mt5"] and base["rr_display"]
+    assert j["plan"]["lot_mt5"] and j["plan"]["rr_display"]
 
 
 def test_cli_plan_history_from_cache_only(tmp_path, monkeypatch):
     inst = load_config().instruments["GOLD"]
     bars = [ta.Bar(1_700_000_000 - 1_700_000_000 % H + i * H, 2000, 2000.2, 1999.8, 2000, 1.0) for i in range(300)]
+    code, out = run_cli(PLAN_ARGS)
+    nocache = json.loads(out)["plan"]
     monkeypatch.setattr(history, "CACHE_DIR", tmp_path)
     write_cache(inst, bars, tmp_path)
     code, out = run_cli(PLAN_ARGS)
     j = json.loads(out)
-    assert code == 0 and j["warnings"] == [] and j["plan"]["history"]["status"] == codes.FEW_TRADES
+    assert code == 0 and j["warnings"] == [codes.FEW_TRADES] and j["plan"]["history"]["status"] == codes.FEW_TRADES
+    assert {k: v for k, v in j["plan"].items() if k != "history"} == {k: v for k, v in nocache.items() if k != "history"}
+    for k in ("lot_mt5", "sl_mt5", "tp_mt5", "entry_mt5", "rr_display"):
+        assert j["plan"][k] == nocache[k]
     assert j["plan"]["history"]["side"] == "buy" and j["plan"]["history"]["note"] == "Thống kê quá khứ, không phải dự báo"
     code, out = run_cli(PLAN_ARGS[:-1])
-    assert "Thống kê quá khứ (n=0)" in out
+    assert "Thống kê quá khứ (lệnh mua, n=0)" in out
 
 
 def test_cli_plan_refused_has_no_history(monkeypatch):
@@ -382,5 +387,6 @@ def test_scan_candidate_history_from_backtest_cache(tmp_path):
                    tmp_path)
     p = run_scan({"FX_IDC:EURUSD": fx()}, ["EURUSD"], backtest_dir=tmp_path)
     c = p["candidates"][0]
-    assert c["history"] == {"n": 100, "status": "OK", "hit_rate_pct": 50.0, "ci95_pct": [40.4, 59.6]}
+    assert c["history"] == {"side": "both", "n": 100, "status": "OK", "hit_rate_pct": 50.0,
+                               "ci95_pct": [40.4, 59.6], "note": "Thống kê quá khứ, không phải dự báo"}
     assert "Wilson 95%: 40,4-59,6%" in scan.to_text(p) and c["backtest"]["trades"] == 100

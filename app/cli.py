@@ -419,6 +419,8 @@ def _run_plan(a) -> int:
         payload["history"] = hist
         if hist is None:
             res.warnings = list(res.warnings) + [codes.HISTORY_UNAVAILABLE]
+        elif hist["status"] == codes.FEW_TRADES:
+            res.warnings = list(res.warnings) + [codes.FEW_TRADES]
     j = _envelope(key, res.ok, res.reason_code, res.message, res.warnings, payload)
     j["strategy"] = strat.public()
     if res.extra:

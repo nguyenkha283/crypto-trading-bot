@@ -147,11 +147,12 @@ def stats_from_trades(trades: Sequence[bt_mod.Trade], *, side: Optional[str], ed
     t = [x for x in trades if side is None or x.side == side]
     n = len(t)
     wins = sum(1 for x in t if x.outcome == "tp")
+    label = {"buy": "lệnh mua", "sell": "lệnh bán"}.get(side, "cả hai chiều")
     base = {"side": side or "both", "n": n, "strategy": strategy_name, "edge_status": edge_status, "mode": "h4h1",
             "period_from": bt_mod.iso(period_from), "period_to": bt_mod.iso(period_to), "note": NOTE}
     if n < MIN_TRADES:
         return {**base, "status": codes.FEW_TRADES, "hit_rate_pct": None, "ci95_pct": None, "expectancy_r": None,
-                "se_r": None, "summary": f"Thống kê quá khứ (n={n}): không đủ lệnh (< {MIN_TRADES}), không đưa tỷ lệ."}
+                "se_r": None, "summary": f"Thống kê quá khứ ({label}, n={n}): không đủ lệnh (< {MIN_TRADES}), không đưa tỷ lệ."}
     rs = [float(x.r) for x in t]
     m = sum(rs) / n
     se = math.sqrt(sum((x - m) ** 2 for x in rs) / (n - 1)) / math.sqrt(n)
@@ -160,7 +161,7 @@ def stats_from_trades(trades: Sequence[bt_mod.Trade], *, side: Optional[str], ed
     out = {**base, "status": codes.OK, "tp": wins, "sl": sum(1 for x in t if x.outcome == "sl"),
            "timeouts": sum(1 for x in t if x.outcome == "timeout"), "hit_rate_pct": hit, "ci95_pct": [lo_p, hi_p],
            "expectancy_r": round(m, 3), "se_r": round(se, 3)}
-    out["summary"] = (f"Thống kê quá khứ (n={n}): chạm TP trước SL {vn(hit, 1)}% (Wilson 95%: {vn(lo_p, 1)}-{vn(hi_p, 1)}%); "
+    out["summary"] = (f"Thống kê quá khứ ({label}, n={n}): chạm TP trước SL {vn(hit, 1)}% (Wilson 95%: {vn(lo_p, 1)}-{vn(hi_p, 1)}%); "
                       f"kỳ vọng {'+' if m >= 0 else '-'}{vn(abs(round(m, 3)), 3)} R ± {vn(round(se, 3), 3)} (1 SE); "
                       f"edge_status: {edge_status}.")
     return out
@@ -212,6 +213,7 @@ def cache_hit_stats(cache: Optional[dict]) -> Optional[dict]:
         return None
     n, w = cache["trades"], cache["wins"]
     if n < MIN_TRADES:
-        return {"n": n, "status": codes.FEW_TRADES, "hit_rate_pct": None, "ci95_pct": None}
+        return {"side": "both", "n": n, "status": codes.FEW_TRADES, "hit_rate_pct": None, "ci95_pct": None, "note": NOTE}
     lo, hi = wilson(w, n)
-    return {"n": n, "status": codes.OK, "hit_rate_pct": _pct1(w / n), "ci95_pct": [_pct1(lo), _pct1(hi)]}
+    return {"side": "both", "n": n, "status": codes.OK, "hit_rate_pct": _pct1(w / n), "ci95_pct": [_pct1(lo), _pct1(hi)],
+            "note": NOTE}

@@ -156,7 +156,7 @@ Mỗi ứng viên in đúng khuôn, số gõ lại **nguyên văn** từ JSON (`
    Lý do: <các chuỗi trong reasons>
    Backtest h4h1: kỳ vọng <backtest.expectancy_r> R, <backtest.trades> lệnh   |   chưa có (backtest null: nói "chưa chạy backtest")
    Tin sắp ra: <news_next_high: title (currency) time_vn giờ VN>   |   không có tin High trong 24 giờ tới (CHỈ khi `scan.calendar_ok` true)   |   không kiểm được lịch tin (khi `scan.calendar_ok` false hoặc `warnings` có `NEWS_UNKNOWN`: không bao giờ ghi "không có tin")
-   Thống kê quá khứ: <history: n, hit_rate_pct, ci95_pct nguyên văn; "Thống kê quá khứ, không phải dự báo">   |   chưa đủ dữ liệu (history null hoặc FEW_TRADES)
+   Thống kê quá khứ (mọi chiều): <history: n, hit_rate_pct, ci95_pct nguyên văn; "Thống kê quá khứ, không phải dự báo">   |   chưa đủ dữ liệu (history null hoặc FEW_TRADES)
    Nhãn: <chưa chứng minh có lợi thế> <cần Spec để tính lot>
 ```
 
