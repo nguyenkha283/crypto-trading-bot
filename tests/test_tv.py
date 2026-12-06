@@ -225,7 +225,7 @@ def test_only_tv_and_history_modules_use_network():
                 mods |= {a.name.split(".")[0] for a in n.names}
             elif isinstance(n, ast.ImportFrom) and n.module and n.level == 0:
                 mods.add(n.module.split(".")[0])
-        if f.name not in ("tv.py", "history.py", "econ_calendar.py"):
+        if f.name not in ("tv.py", "history.py", "econ_calendar.py", "telegram_bot.py"):
             assert not (mods & net), f"{f.name} dùng mạng: {mods & net}"
     assert "scanner.tradingview.com" in tv.SCAN_URL
 

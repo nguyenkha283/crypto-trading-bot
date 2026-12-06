@@ -1,0 +1,22 @@
+[Unit]
+Description=XM bot Telegram (long polling, chi goi y - khong dat lenh)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Doi "ubuntu" va duong dan neu ban dung user/thu muc khac (xem deploy/README-oracle.md)
+User=ubuntu
+WorkingDirectory=/home/ubuntu/crypto-trading-bot
+EnvironmentFile=/home/ubuntu/crypto-trading-bot/.env
+ExecStart=/home/ubuntu/.local/bin/uv run --with-requirements requirements.txt python -m app.telegram_bot
+Restart=on-failure
+RestartPreventExitStatus=1
+RestartSec=10
+# Han che quyen: bot khong can root, khong mo cong
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target
