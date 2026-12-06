@@ -29,6 +29,15 @@ POSITION_NOT_FOUND = "POSITION_NOT_FOUND"  # pos-close: không có lệnh đang 
 OPEN_RISK_UNKNOWN = "OPEN_RISK_UNKNOWN"  # không có giá hiện tại của lệnh đang mở: không tính được rủi ro mở, hãy nhập --open-risk tay (US-11)
 HISTORY_UNAVAILABLE = "HISTORY_UNAVAILABLE"  # cảnh báo: không có đệm nến lịch sử cho thống kê quá khứ (US-15)
 
+# Mã lý do gợi ý đóng lệnh (US-17, `pos-advice`); NEWS_SOON/NO_DATA/DATA_DELAYED/NO_SL dùng lại mã ở trên
+TREND_REVERSED = "TREND_REVERSED"  # H4 và H1 cùng ngược chiều lệnh
+NEAR_TARGET = "NEAR_TARGET"        # giá sát TP hoặc sát vùng cản ngược chiều
+NEAR_SL = "NEAR_SL"                # giá sát SL
+PROFIT_LOCK = "PROFIT_LOCK"        # lãi thả nổi >= 1R: gợi ý dời SL về hòa vốn
+MARGIN_LOW = "MARGIN_LOW"          # biên còn lại < 30% đỉnh
+HOLD = "HOLD"                      # không có tín hiệu đóng theo quy tắc
+EXIT_CODES = (TREND_REVERSED, NEWS_SOON, NEAR_TARGET, NEAR_SL, PROFIT_LOCK, MARGIN_LOW, HOLD)
+
 ALL_CODES = (
     BREACHED, BUDGET_EXHAUSTED, LOT_BELOW_MIN, MARGIN_LIMITED, UNSUPPORTED_SYMBOL,
     BAD_LEVELS, RR_TOO_LOW, PRICE_DEVIATION, BUFFER_LOW, PEAK_RAISED, BAD_INPUT, CONFIG_ERROR,

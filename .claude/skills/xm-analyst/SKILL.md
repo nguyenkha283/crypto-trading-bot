@@ -148,6 +148,12 @@ Khi có danh mục, `plan` tự lấy `--open-risk` từ danh mục (`open_risk_
 `plan` tự lấy giá hiện tại (TradingView) của mọi lệnh mở; thiếu giá thì trả `OPEN_RISK_UNKNOWN` (bảo người dùng tự nhập `--open-risk`). JSON `plan` có `open_risk_usd`, `open_risk_basis`, `open_risk_source`: nêu ra khi trình bày lot.
 `plan` trả `NO_SL` nghĩa là danh mục có lệnh không SL: không có kế hoạch cho đến khi người dùng xử lý lệnh đó.
 
+## Khuyến nghị đóng lệnh (người dùng hỏi "nên đóng lệnh không", "khuyến nghị đóng lệnh")
+
+`uv run python -m app.cli pos-advice [--id <id>] [--equity <E> --peak <P>] --json`. Chỉ là gợi ý, người dùng tự quyết và tự thao tác; không tự nghĩ ra quy tắc hay con số.
+Đọc `pos_advice[].advice[]`: mỗi mục có `code`, `action`, `reason`, `numbers`, `edge_status`. `unproven` thì nói thẳng "quy tắc này chưa chứng minh có lợi thế, chỉ là quản lý rủi ro" (backtest: `claude/reports/US-17-exits.md`).
+`DATA_DELAYED` / `NO_DATA`: không có gợi ý, nói rõ lý do. `SKIPPED` (vd. `MARGIN_LOW` khi thiếu `--equity`/`--peak`): nói quy tắc đó chưa kiểm được. Không bao giờ khuyên dời SL ra xa; `HOLD` = chưa có tín hiệu theo quy tắc, không phải bảo đảm.
+
 ## Chống bịa số (bắt buộc)
 
 `tv` trả `NO_DATA` (mạng lỗi, TradingView không có mã, thiếu giá/ATR/xu hướng), kết quả **delayed**
