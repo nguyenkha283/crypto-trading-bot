@@ -1,6 +1,6 @@
 ---
 name: xm-analyst
-description: Phân tích đa khung (H4/H1/M15) một mã XM như GOLD, EURUSD, USDJPY bằng dữ liệu TradingView (lệnh `tv`) và quy tắc viết sẵn trong uv run python -m app.cli. Dùng khi người dùng hỏi "phân tích GOLD", "nhận định EURUSD", "xem USDJPY", "kế hoạch lệnh", "kế hoạch GOLD", "lot", "vào lệnh", "tính lot", "khuyến nghị hôm nay", "quét thị trường". Chỉ gợi ý, không đặt lệnh.
+description: Phân tích đa khung (H4/H1/M15) một mã XM như GOLD, EURUSD, USDJPY bằng dữ liệu TradingView (lệnh `tv`) và quy tắc viết sẵn trong uv run python -m app.cli. Dùng khi người dùng hỏi "phân tích GOLD", "nhận định EURUSD", "xem USDJPY", "kế hoạch lệnh", "kế hoạch GOLD", "lot", "vào lệnh", "tính lot", "khuyến nghị hôm nay", "quét thị trường", "danh mục", "ghi lệnh", "đóng lệnh". Chỉ gợi ý, không đặt lệnh.
 ---
 
 # xm-analyst: phân tích đa khung một mã
@@ -128,6 +128,25 @@ Hiệu lực đến: <expires_vn> giờ VN = <expires_server> giờ máy chủ X
 Trước khi đặt: kiểm tra giá MUA/BÁN trên trang thi; lệch > 1 spread thì hỏi lại.
 Gợi ý — bạn tự quyết định và tự đặt lệnh trên trang thi.
 ```
+
+## Danh mục lệnh (người dùng "danh mục", "ghi lệnh", "đóng lệnh")
+
+Danh mục là do **người dùng tự ghi tay** sau khi tự đặt lệnh trên trang thi; bot không đọc gì từ XM. Chỉ gọi CLI, không tự cộng/trừ số:
+
+- "ghi lệnh": cần mã, hướng, lot, giá vào thực tế, SL (TP, ghi chú tùy chọn); thiếu thì hỏi một câu.
+  `uv run python -m app.cli pos-open --symbol <MÃ> --side <buy|sell> --lot <lot> --entry <vào> --sl <SL> [--tp <TP>] [--note <...>] --json`
+- "đóng lệnh": cần id và giá đóng thực tế. `uv run python -m app.cli pos-close --id <id> --price <giá> --json`
+- "dời SL" / "kéo SL": `uv run python -m app.cli pos-sl --id <id> --sl <SL mới> --json` (SL phía lãi của giá vào được phép; có giá TradingView thì SL phải đúng phía giá đó).
+- "danh mục": `uv run python -m app.cli pos-list --json` (thêm `--all` nếu muốn cả lệnh đã đóng).
+
+Đọc `pos_list`: `positions[].mark.floating_usd` là lãi/lỗ thả nổi **ước tính theo giá TradingView, không phải giá XM** (ghi rõ điều này
+khi đưa số; `price_source`); `mark.floating_usd` null / `NO_DATA` thì nói "không có giá cho mã này", không bịa. `open_risk_usd` là
+tổng USD mất nếu mọi SL chạm (tính từ giá vào, gồm spread). `NO_SL` (`open_risk_unlimited` true): lệnh không SL, rủi ro không giới hạn,
+cảnh báo rõ và nhắc người dùng tự đặt SL trên trang thi; không đưa tổng rủi ro như thể đã đủ.
+Lỗi `BAD_INPUT` / `SPEC_UNVERIFIED` / `POSITION_NOT_FOUND` / `CONFIG_ERROR`: đưa nguyên lý do CLI trả. `CONFIG_ERROR` (tệp hỏng) thì không tự sửa/xóa tệp.
+Khi có danh mục, `plan` tự lấy `--open-risk` từ danh mục (`open_risk_source` = `portfolio`); `--open-risk` gõ tay thì ghi đè (`flag`).
+`plan` tự lấy giá hiện tại (TradingView) của mọi lệnh mở; thiếu giá thì trả `OPEN_RISK_UNKNOWN` (bảo người dùng tự nhập `--open-risk`). JSON `plan` có `open_risk_usd`, `open_risk_basis`, `open_risk_source`: nêu ra khi trình bày lot.
+`plan` trả `NO_SL` nghĩa là danh mục có lệnh không SL: không có kế hoạch cho đến khi người dùng xử lý lệnh đó.
 
 ## Chống bịa số (bắt buộc)
 

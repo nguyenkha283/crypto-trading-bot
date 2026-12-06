@@ -12,6 +12,7 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
+import os
 from pathlib import Path
 from typing import Callable, List, Optional, Sequence, Tuple
 
@@ -19,7 +20,8 @@ CALENDAR_URL = "https://nfs.faireconomy.media/ff_calendar_thisweek.json"
 SOURCE = "nfs.faireconomy.media/ff_calendar_thisweek"
 TIMEOUT_S = 10
 CACHE_TTL_S = 3600
-CACHE_DIR = Path(__file__).resolve().parent.parent / "data" / "cache"
+# XMBOT_CACHE_DIR: đổi thư mục đệm (test chạy subprocess dùng để không đọc data/cache thật)
+CACHE_DIR = Path(os.environ.get("XMBOT_CACHE_DIR") or Path(__file__).resolve().parent.parent / "data" / "cache")
 CACHE_FILE = "ff_calendar_thisweek.json"
 IMPACTS = ("Low", "Medium", "High", "Holiday")
 SHOWN = ("High", "Medium", "Holiday")  # Low bị bỏ khỏi kết quả
