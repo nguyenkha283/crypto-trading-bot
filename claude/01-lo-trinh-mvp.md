@@ -111,3 +111,21 @@ S8 ghi bài học vào `claude/decisions.md` và đề xuất giai đoạn tiế
 - [ ] 4 story đã merge, pytest xanh.
 - [ ] Đã chạy thử ít nhất 2 ngày, không còn lỗi sai lot/hướng lệnh.
 - [ ] Thi xong một vòng Demo Weekly mà không bị loại do lỗi tính lot của bot.
+
+---
+
+## Phase 2 — Bot khuyến nghị nhiều mã (sau khi MVP xong)
+
+Yêu cầu người dùng 06/12: phân tích kỹ thuật nhiều mã, khuyến nghị mã mua/bán như broker, theo dõi tin tức,
+xác suất biến động dựa trên lịch sử; người dùng đặt lệnh theo khuyến nghị. **Chưa làm** cho tới khi MVP xong (định nghĩa ở trên).
+Luật cứng giữ nguyên: không chạm XM, mọi số do CLI tính, rủi ro mỗi lệnh ≤ 25% biên.
+
+| Story | Nội dung | Ghi chú |
+|---|---|---|
+| A | Dữ liệu giá lịch sử + **backtest quy tắc `conclude`/SL/TP hiện tại** cho nhiều mã | Đề xuất làm trước: quy tắc chưa từng kiểm trên lịch sử; cần biết có lợi thế thật trước khi dựa vào khuyến nghị |
+| B | Lịch kinh tế: chặn/cảnh báo ±30 phút quanh tin mạnh, ghi tin sắp ra trong phân tích | Rẻ, giảm rủi ro trượt SL |
+| C | Danh sách mã mở rộng (forex chéo, kim loại, dầu, chỉ số, crypto) + lệnh quét và xếp hạng khuyến nghị | Phân tích mở rộng ngay; tính lot chỉ cho mã đã đối chiếu Spec; mã chéo cần quy đổi USD |
+| D | Xác suất biến động: tần suất chạm TP trước SL, biên độ sau từng loại tin, gắn vào kế hoạch | Là thống kê quá khứ, không phải dự báo; ghi rõ trong câu trả lời |
+| E | Tóm tắt tin tức chữ kèm nguồn | Mục "bối cảnh", không vào công thức ra lệnh |
+
+Cần người dùng chốt khi bắt đầu Phase 2: danh sách mã (kèm ảnh Spec mã muốn tính lot) và thứ tự story.
