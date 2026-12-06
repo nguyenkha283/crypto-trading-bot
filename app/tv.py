@@ -1,4 +1,4 @@
-"""Lấy dữ liệu phân tích từ máy quét công khai của TradingView (module DUY NHẤT của app/ dùng mạng).
+"""Lấy dữ liệu phân tích từ máy quét công khai của TradingView (một trong các module mạng của app/; cùng econ_calendar.py).
 
 Chỉ gọi https://scanner.tradingview.com/<screener>/scan (POST JSON, không khóa, không gửi thông tin cá nhân).
 Không có dữ liệu thì trả lỗi NO_DATA, không trả số nào (luật chống bịa số).
@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Callable, Dict, List, Optional
 
-from . import analysis, codes, session
+from . import analysis, codes, econ_calendar, session
 from .fmt import mt5_num
 from .instruments import Instrument
 
@@ -123,7 +123,8 @@ def scan(inst: Instrument, fetch: Optional[Fetcher] = None) -> Dict[str, object]
     return dict(zip(COLUMNS, vals))
 
 
-def analyze(inst: Instrument, now: Optional[datetime] = None, fetch: Optional[Fetcher] = None) -> TvResult:
+def analyze(inst: Instrument, now: Optional[datetime] = None, fetch: Optional[Fetcher] = None,
+            holiday_check: bool = False, calendar_fetch=None) -> TvResult:
     now = (now or _now()).astimezone(timezone.utc)
     try:
         cols = scan(inst, fetch)
@@ -163,6 +164,14 @@ def analyze(inst: Instrument, now: Optional[datetime] = None, fetch: Optional[Fe
     # thị trường đóng thì máy quét vẫn có thể báo "streaming": giá chỉ là giá đóng cửa gần nhất
     realtime = mode == REALTIME_MODE and market == session.OPEN
     warnings = [] if realtime else [codes.DATA_DELAYED]
+    holiday = False
+    if holiday_check:
+        try:  # lịch lỗi thì bỏ qua yên lặng (kế hoạch đã có chặn `deviation`)
+            holiday = econ_calendar.holiday_today(inst.symbol, now, fetch=calendar_fetch)
+        except econ_calendar.CalendarError:
+            holiday = False
+    if holiday:  # chỉ cảnh báo thanh khoản; `realtime` chỉ nói về độ mới dữ liệu (quyết định 06/12)
+        warnings.append(codes.HOLIDAY)
     # `time` của máy quét = giờ MỞ nến ngày hiện tại (không phải giờ tick cuối): chỉ để tham khảo
     t, bar_time = _num(cols["time"]), None
     if t is not None and t > 0:
@@ -179,7 +188,7 @@ def analyze(inst: Instrument, now: Optional[datetime] = None, fetch: Optional[Fe
         "symbol": inst.symbol, "source": f"{inst.tv_exchange}:{inst.tv_symbol}",
         "screener": SCREENERS[inst.tv_exchange],
         "fetched_utc": now.isoformat(), "fetched_vn": now.astimezone(VN).strftime("%H:%M %d/%m"),
-        "update_mode": mode, "market": market, "realtime": realtime, "bar_time_utc": bar_time,
+        "update_mode": mode, "market": market, "realtime": realtime, "holiday_today": holiday, "bar_time_utc": bar_time,
         "price": float(price_q), "price_mt5": mt5_num(price_q, dg),
         "atr_h1": float(atr_q), "max_distance": float(analysis.ATR_MULT * atr_q),
         "rsi": rsi, "score": {k: float(s.quantize(Decimal("0.001"))) for k, s in scores.items()},
@@ -193,6 +202,8 @@ def analyze(inst: Instrument, now: Optional[datetime] = None, fetch: Optional[Fe
         msg = "Thị trường đang đóng: giá là giá đóng cửa gần nhất, không phân tích như giá trực tiếp. " + msg
     elif not realtime:
         msg += f" Dữ liệu không phải thời gian thực (update_mode={mode!r})."
+    if holiday:
+        msg += " Hôm nay là ngày lễ của một đồng tiền của mã (HOLIDAY): thanh khoản mỏng, giá dễ giật."
     if not sup and not res:
         msg += " Không còn mức nào trong 2 x ATR H1: không đưa mức giá."
     return TvResult(True, codes.OK, msg, warnings, data)
@@ -204,6 +215,8 @@ def to_text(r: TvResult) -> str:
     d = r.data
     rt = ("real-time" if d["realtime"] else
           "THỊ TRƯỜNG ĐÓNG" if d["market"] != session.OPEN else f"DELAYED ({d['update_mode']})")
+    if d.get("holiday_today"):
+        rt += " · NGÀY LỄ (thanh khoản mỏng)"
     b = d["bias"]
     return "\n".join([
         f"{d['symbol']} — dữ liệu TradingView {d['source']}, lấy lúc {d['fetched_vn']} (giờ VN), {rt}",

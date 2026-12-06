@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal, InvalidOperation
 
 from . import DISCLAIMER, codes
-from . import analysis, backtest as bt_mod, history as hist_mod, plan as plan_mod, price_check, session, tv as tv_mod
+from . import analysis, backtest as bt_mod, econ_calendar, history as hist_mod, plan as plan_mod, price_check, session, tv as tv_mod
 from .fmt import mt5_num, vn
 from .instruments import InstrumentConfigError, load_config
 from .risk import RiskResult, calc_lot
@@ -109,9 +109,17 @@ def build_parser() -> argparse.ArgumentParser:
     pl.add_argument("--order", choices=("auto", "market"), default="auto")
     pl.add_argument("--allow-low-buffer", action="store_true", help="vẫn ra kế hoạch khi biên < 30%%")
     pl.add_argument("--now", type=_iso, default=None, help="ISO 8601 (mặc định: bây giờ)")
+    pl.add_argument("--allow-news", action="store_true",
+                    help="ghi đè NEWS_BLACKOUT (tin High trong ±15 phút): chỉ còn cảnh báo")
+    pl.add_argument("--no-news-check", action="store_true",
+                    help="không gọi lịch kinh tế (chạy không mạng: test, dùng tay)")
     t = sub.add_parser("tv", help="Lấy dữ liệu TradingView (máy quét công khai) và kết luận đa khung")
     t.add_argument("--symbol", required=True, help="mã XM, vd. GOLD")
     t.add_argument("--json", action="store_true")
+    nc = sub.add_parser("news-calendar", help="Tin kinh tế High/Medium/Holiday của các đồng tiền của mã")
+    nc.add_argument("--symbol", required=True)
+    nc.add_argument("--hours", type=_dec, default=Decimal(24), help="số giờ tới (mặc định 24)")
+    nc.add_argument("--json", action="store_true")
     so = sub.add_parser("sl-offset", help="SL ngoài mức cản thêm max(spread, 0,5 x ATR H1)")
     so.add_argument("--symbol", required=True)
     so.add_argument("--side", choices=("buy", "sell"), required=True)
@@ -209,7 +217,7 @@ def _fail(code: str, msg: str, want_json: bool, key: str = "risk", exit_code: in
     return exit_code  # mã 2 chỉ dành cho "bị từ chối"
 
 
-NEW_CMDS = ("conclude", "levels", "market", "deviation", "tv")
+NEW_CMDS = ("conclude", "levels", "market", "deviation", "tv", "news-calendar")
 PLAN_CMDS = {"plan": "plan", "sl-offset": "sl_offset"}
 MAX_ABS = Decimal("1e12")
 
@@ -228,7 +236,7 @@ def _vn_time(t: datetime) -> str:
 
 
 def _run_new(a) -> int:
-    key, js = a.cmd, a.json
+    key, js = a.cmd.replace("-", "_"), a.json
     if getattr(a, "symbol", None):
         a.symbol = a.symbol.strip().upper()
     try:
@@ -261,7 +269,7 @@ def _run_new(a) -> int:
             if inst.quote_type == "CROSS":
                 return _fail(codes.UNSUPPORTED_SYMBOL, f"Mã chéo chưa hỗ trợ: {a.symbol}", js, key, 2)
             try:
-                r = tv_mod.analyze(inst)
+                r = tv_mod.analyze(inst, holiday_check=True)
             except tv_mod.UnsupportedExchange as e:
                 return _fail(codes.CONFIG_ERROR, f"Lỗi cấu hình: {e}", js, key)
             if js:
@@ -270,6 +278,8 @@ def _run_new(a) -> int:
             else:
                 print(tv_mod.to_text(r) + "\n" + DISCLAIMER)
             return 0 if r.ok else 2
+        if key == "news_calendar":
+            return _news_calendar(a, key, cfg)
         if key == "market":
             now = a.now or datetime.now(timezone.utc)
             st = session.market_status(a.symbol, now)
@@ -306,6 +316,35 @@ def _run_new(a) -> int:
     return 0 if ok else 2
 
 
+def _news_calendar(a, key: str, cfg) -> int:
+    js = a.json
+    if not (0 < a.hours <= 168):
+        raise ValueError("--hours phải trong khoảng (0; 168]")
+    try:
+        cal = econ_calendar.load()
+    except econ_calendar.CalendarError as e:
+        return _fail(codes.NO_DATA, f"Không có dữ liệu: {e}. Không đưa tin nào.", js, key, 2)
+    now = econ_calendar._now()
+    rows = econ_calendar.events(a.symbol, now, float(a.hours), 1, cal=cal, config=cfg)
+    hol = econ_calendar.holiday_today(a.symbol, now, cal=cal, config=cfg)
+    nxt = next((r for r in rows if r["impact"] == "High" and r["_seconds"] > 0), None)
+    pub = econ_calendar.public(rows)
+    payload = {"symbol": a.symbol, "currencies": list(cfg.instruments[a.symbol].currencies),
+               "source": econ_calendar.SOURCE, "fetched_utc": cal.fetched_utc.isoformat(), "events": pub,
+               "next_high": econ_calendar.public([nxt])[0] if nxt else None, "holiday_today": hol}
+    warns = [codes.HOLIDAY] if hol else []
+    msg = (f"{len(pub)} tin High/Medium/Holiday trong {a.hours.normalize():f} giờ tới (và 1 giờ trước)."
+           + (f" Bỏ {cal.dropped} sự kiện hỏng." if cal.dropped else ""))
+    L = [f"{a.symbol} ({'/'.join(payload['currencies'])}) — lịch kinh tế, lấy lúc {_vn_time(cal.fetched_utc)} (giờ VN)"]
+    L += [f"{e['time_vn']} · {e['impact']} · {e['currency']} · {e['title']} ({e['minutes_from_now']} phút)"
+          for e in pub] or ["Không có tin High/Medium/Holiday trong khoảng này."]
+    if hol:
+        L.append("Hôm nay là ngày lễ của một đồng tiền của mã (HOLIDAY).")
+    L.append(msg)
+    _emit(_envelope(key, True, codes.OK, msg, warns, payload), "\n".join(L), js)
+    return 0
+
+
 def _run_plan(a) -> int:
     key, js = PLAN_CMDS[a.cmd], a.json
     a.symbol = a.symbol.strip().upper()
@@ -323,7 +362,8 @@ def _run_plan(a) -> int:
         res = plan_mod.plan(a.symbol, a.side, a.entry, a.sl, a.tp, a.tv_price, a.xm_price, a.equity,
                             a.peak, open_risk=a.open_risk, free_margin=a.free_margin,
                             valid_hours=a.valid_hours, order=a.order,
-                            allow_low_buffer=a.allow_low_buffer, now=a.now)
+                            allow_low_buffer=a.allow_low_buffer, now=a.now,
+                            news_check=not a.no_news_check, allow_news=a.allow_news)
     except price_check.UnsupportedSymbol as e:
         return _fail(codes.UNSUPPORTED_SYMBOL, str(e), js, key, 2)
     except (InstrumentConfigError, OSError) as e:
@@ -351,10 +391,14 @@ def _run_plan(a) -> int:
             "server_offset_hours": p["server_offset_hours"], "server_time_verified": p["server_time_verified"],
             "risk": r,
         }
+        if p.get("news") is not None:
+            payload["news"] = p["news"]
     j = _envelope(key, res.ok, res.reason_code, res.message, res.warnings, payload)
     if res.extra:
         j["rr"] = {"rr": float(res.extra["rr"].quantize(Decimal("0.0001"), rounding=ROUND_FLOOR)),
                    "rr_display": res.extra["rr_display"]}
+    if payload is None and res.news is not None:
+        j["news"] = res.news
     if payload is None and res.risk is not None:
         j["risk"] = to_json(res.risk)["risk"]
     if js:
@@ -380,7 +424,7 @@ def _run_backtest(a) -> int:
             res = bt_mod.run(inst, h1, m15, a.mode, days=a.days, config=cfg)
         except (hist_mod.HistoryError, bt_mod.BacktestError) as e:
             r = _envelope(key, False, codes.NO_DATA, f"Không có dữ liệu: {e}. Không đưa số liệu.", [], None)
-            print(json.dumps(r, ensure_ascii=False, indent=2) if js else f"TỪ CHỐI [NO_DATA]: {r['message']}")
+            print(json.dumps(r, ensure_ascii=False, indent=2) if js else f"TỪ CHỐI [NO_DATA]: {r['message']}\n{DISCLAIMER}")
             return 2
     except (InstrumentConfigError, OSError) as e:
         return _fail(codes.CONFIG_ERROR, f"Lỗi cấu hình: {e}", js, key)
@@ -415,7 +459,7 @@ def main(argv=None) -> int:
     try:
         a = build_parser().parse_args(args)
     except ArgError as e:
-        key = (args[0] if args and (args[0] in NEW_CMDS or args[0] == "backtest") else
+        key = (args[0].replace("-", "_") if args and (args[0] in NEW_CMDS or args[0] == "backtest") else
                PLAN_CMDS.get(args[0], "risk") if args else "risk")
         return _fail(codes.BAD_INPUT, f"Tham số không hợp lệ: {e}", want_json, key)
     if a.cmd in NEW_CMDS:

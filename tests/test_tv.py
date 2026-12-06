@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from app import codes, cli, tv
+from app import codes, cli, econ_calendar, tv
 from app.instruments import load_config
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -182,6 +182,9 @@ def test_cli_has_no_now_override(monkeypatch):
 def _cli(args, monkeypatch, now=OPEN_NOW, **kw):
     monkeypatch.setattr(tv, "_http_post", fake(**kw))
     monkeypatch.setattr(tv, "_now", lambda: now)
+    # US-14: `tv` hỏi lịch ngày lễ; ở đây lịch "lỗi" (bỏ qua yên lặng), không dùng mạng, không ghi đệm
+    monkeypatch.setattr(econ_calendar, "_http_get", lambda url: (_ for _ in ()).throw(OSError("không mạng")))
+    monkeypatch.setattr(econ_calendar, "CACHE_DIR", Path("/nonexistent-cache-dir"))
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
         code = cli.main(args)
@@ -222,7 +225,7 @@ def test_only_tv_and_history_modules_use_network():
                 mods |= {a.name.split(".")[0] for a in n.names}
             elif isinstance(n, ast.ImportFrom) and n.module and n.level == 0:
                 mods.add(n.module.split(".")[0])
-        if f.name not in ("tv.py", "history.py"):
+        if f.name not in ("tv.py", "history.py", "econ_calendar.py"):
             assert not (mods & net), f"{f.name} dùng mạng: {mods & net}"
     assert "scanner.tradingview.com" in tv.SCAN_URL
 
