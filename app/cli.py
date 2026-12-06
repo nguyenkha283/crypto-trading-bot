@@ -61,7 +61,7 @@ def _iso(s: str) -> datetime:
 def build_parser() -> argparse.ArgumentParser:
     p = _Parser(prog="python -m app.cli", description="Công cụ tính toán của bot (chỉ gợi ý).")
     sub = p.add_subparsers(dest="cmd", required=True)
-    r = sub.add_parser("risk", help="Tính lot an toàn theo luật -20%",
+    r = sub.add_parser("risk", help="Tính lot an toàn theo luật -20%%",
                        description=RISK_HELP, formatter_class=argparse.RawDescriptionHelpFormatter)
     r.add_argument("--symbol", required=True)
     r.add_argument("--equity", type=_dec, required=True)
