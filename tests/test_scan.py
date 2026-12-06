@@ -433,3 +433,36 @@ def test_skill_has_scan_section():
               "edge_status", "proven_oos", "expectancy_r", "news_next_high", "kế hoạch <MÃ>", "không tự xếp lại"):
         assert n in sec, n
     assert "python -m app.cli" not in sec.replace("uv run python -m app.cli", "")
+
+
+def test_calendar_failure_text_never_says_no_news():
+    p = scan.scan_symbols(equal_spread_cfg(), ["EURUSD"], now=OPEN_NOW, cal=None, cal_error=True,
+                          tv_fetch=make_fetch({"FX_IDC:EURUSD": fx()}))
+    t = scan.to_text(p)
+    assert "Tin sắp ra: không kiểm được lịch tin" in t and "không có tin High" not in t
+    ok = scan.to_text(run_scan({"FX_IDC:EURUSD": fx()}, ["EURUSD"]))
+    assert "không có tin High trong 24 giờ tới" in ok
+
+
+def test_text_shows_estimated_rr_and_backtest_time(tmp_path):
+    bt_mod.write_cache("EURUSD", {"mode": "h4h1", "trades": 50, "expectancy_r": 0.1}, OPEN_NOW, tmp_path)
+    p = run_scan({"FX_IDC:EURUSD": fx()}, ["EURUSD"], backtest_dir=tmp_path)
+    t = scan.to_text(p)
+    assert "2026-12-02 10:00 UTC" in t
+    p = run_scan({"FX_IDC:GBPUSD": fx()}, ["GBPUSD"])
+    assert p["candidates"][0]["rr_estimated"] is True and "R:R 2,44 (ước lượng)" in scan.to_text(p)
+
+
+def test_ger40_uses_streaming_cfd_not_cash_index():
+    i = load_config().instruments["GER40"]
+    assert (i.tv_exchange, i.tv_symbol, i.session) == ("OANDA", "DE30EUR", "index_eu")
+
+
+def test_stale_scanner_bar_is_not_realtime():
+    inst = load_config().instruments["EURUSD"]
+    old = int((OPEN_NOW - timedelta(days=5)).timestamp())
+    r = tv.analyze(inst, now=OPEN_NOW, fetch=make_fetch({"FX_IDC:EURUSD": dict(fx(), time=old)}))
+    assert r.ok and r.data["realtime"] is False and codes.DATA_DELAYED in r.warnings
+    fresh = int((OPEN_NOW - timedelta(days=3)).timestamp())
+    r = tv.analyze(inst, now=OPEN_NOW, fetch=make_fetch({"FX_IDC:EURUSD": dict(fx(), time=fresh)}))
+    assert r.data["realtime"] is True

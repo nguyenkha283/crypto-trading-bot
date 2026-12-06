@@ -3,6 +3,7 @@ account_type: Standard
 verified: true
 verified_on: 2026-12-05   # đối chiếu Spec trên app XM (MT5 Standard), ảnh người dùng gửi; đòn bẩy app ghi 200/mã, bot vẫn tính margin theo 1:100 (bảo thủ) đến khi xác nhận đòn bẩy tài khoản
 
+# session (cấp mã): lớp giờ giao dịch xấp xỉ, xem app/session.py (fx | metal | energy | index_us | index_eu | crypto).
 # spec_verified (cấp mã): true = contract_size/lot_step/min_lot đã đối chiếu trên app XM. false = chưa có Spec:
 # risk/plan từ chối SPEC_UNVERIFIED; với mã mới ba trường Spec để null (không đoán). Mở tính lot: gửi ảnh Specification mã đó.
 # digits của mã mới là ƯỚC LƯỢNG (số chữ số thập phân thấy trong dữ liệu nguồn), chưa đối chiếu app XM.
@@ -10,6 +11,7 @@ verified_on: 2026-12-05   # đối chiếu Spec trên app XM (MT5 Standard), ả
 symbols:
   GOLD:
     quote_type: XXXUSD
+    session: metal
     contract_size: 100
     lot_step: 0.001
     min_lot: 0.01
@@ -23,6 +25,7 @@ symbols:
     yahoo_symbol: GC=F   # hợp đồng tương lai COMEX, xấp xỉ giá giao ngay (XAUUSD=X không có trên Yahoo)
   EURUSD:
     quote_type: XXXUSD
+    session: fx
     contract_size: 100000
     lot_step: 0.001
     min_lot: 0.01
@@ -36,6 +39,7 @@ symbols:
     yahoo_symbol: EURUSD=X
   GBPUSD:
     quote_type: XXXUSD
+    session: fx
     contract_size: 100000
     lot_step: 0.001
     min_lot: 0.01
@@ -49,6 +53,7 @@ symbols:
     yahoo_symbol: GBPUSD=X
   USDJPY:
     quote_type: USDXXX
+    session: fx
     contract_size: 100000
     lot_step: 0.001
     min_lot: 0.01
@@ -62,6 +67,7 @@ symbols:
     yahoo_symbol: USDJPY=X
   AUDUSD:
     quote_type: XXXUSD
+    session: fx
     contract_size: 100000
     lot_step: 0.001
     min_lot: 0.01
@@ -75,6 +81,7 @@ symbols:
     yahoo_symbol: AUDUSD=X
   EURGBP:
     quote_type: CROSS     # loại chéo: chưa hỗ trợ tính lot (UNSUPPORTED_SYMBOL); contract_size/lot_step/min_lot là giá trị cũ chưa đối chiếu
+    session: fx
     contract_size: 100000
     lot_step: 0.01
     min_lot: 0.01
@@ -88,6 +95,7 @@ symbols:
     yahoo_symbol: EURGBP=X
   USDCAD:
     quote_type: USDXXX
+    session: fx
     contract_size: null
     lot_step: null
     min_lot: null
@@ -101,6 +109,7 @@ symbols:
     yahoo_symbol: USDCAD=X
   USDCHF:
     quote_type: USDXXX
+    session: fx
     contract_size: null
     lot_step: null
     min_lot: null
@@ -114,6 +123,7 @@ symbols:
     yahoo_symbol: USDCHF=X
   NZDUSD:
     quote_type: XXXUSD
+    session: fx
     contract_size: null
     lot_step: null
     min_lot: null
@@ -127,6 +137,7 @@ symbols:
     yahoo_symbol: NZDUSD=X
   EURJPY:
     quote_type: CROSS
+    session: fx
     contract_size: null
     lot_step: null
     min_lot: null
@@ -140,6 +151,7 @@ symbols:
     yahoo_symbol: EURJPY=X
   GBPJPY:
     quote_type: CROSS
+    session: fx
     contract_size: null
     lot_step: null
     min_lot: null
@@ -153,6 +165,7 @@ symbols:
     yahoo_symbol: GBPJPY=X
   AUDJPY:
     quote_type: CROSS
+    session: fx
     contract_size: null
     lot_step: null
     min_lot: null
@@ -166,6 +179,7 @@ symbols:
     yahoo_symbol: AUDJPY=X
   SILVER:
     quote_type: XXXUSD
+    session: metal
     contract_size: null
     lot_step: null
     min_lot: null
@@ -179,6 +193,7 @@ symbols:
     yahoo_symbol: SI=F   # hợp đồng tương lai COMEX, xấp xỉ giá giao ngay
   OIL:
     quote_type: XXXUSD
+    session: energy
     contract_size: null
     lot_step: null
     min_lot: null
@@ -192,6 +207,7 @@ symbols:
     yahoo_symbol: CL=F   # dầu WTI; Yahoo là hợp đồng tương lai NYMEX, xấp xỉ giá giao ngay
   US30:
     quote_type: INDEX
+    session: index_us
     contract_size: null
     lot_step: null
     min_lot: null
@@ -205,19 +221,21 @@ symbols:
     yahoo_symbol: YM=F   # E-mini Dow (CBOT), xấp xỉ giá CFD; chỉ số ^DJI chỉ có 7 nến 1h/ngày nên backtest (ngày >= 8 nến) không ra lệnh nào
   GER40:
     quote_type: INDEX
+    session: index_eu
     contract_size: null
     lot_step: null
     min_lot: null
-    digits: 2      # ước lượng
+    digits: 1      # ước lượng (OANDA:DE30EUR báo 1 chữ số thập phân)
     spec_verified: false
     spread_ref: 2.0   # ước lượng
     spread_verified: false
-    tv_symbol: DEU40
-    tv_exchange: TVC
+    tv_symbol: DE30EUR   # CFD OANDA phát gần 24/5; TVC:DEU40 là DAX tiền mặt chỉ cập nhật giờ Xetra nên KHÔNG dùng
+    tv_exchange: OANDA
     currencies: [EUR]
-    yahoo_symbol: ^GDAXI   # DAX 40; chỉ số định giá bằng EUR; Yahoo là chỉ số
+    yahoo_symbol: ^GDAXI   # chỉ số DAX tiền mặt, KHÔNG phải cùng công cụ với CFD DE30EUR (chỉ để backtest xấp xỉ)
   BTCUSD:
     quote_type: CRYPTO
+    session: crypto
     contract_size: null
     lot_step: null
     min_lot: null

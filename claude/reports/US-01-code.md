@@ -21,7 +21,7 @@ Cách kiểm: POST `https://scanner.tradingview.com/<screener>/scan` (nhiều ti
 | SILVER | TVC:SILVER (cfd) | streaming, close 46.32 | SI=F | 13741 / 4456 | giữ (Yahoo là hợp đồng tương lai COMEX; `XAGUSD=X` trả 404) |
 | OIL (WTI) | FX:USOIL (cfd) | streaming, close 83.043 | CL=F | 13585 / 4460 | giữ (`TVC:USOIL`, `OANDA:WTICOUSD`, `CAPITALCOM:OIL_CRUDE`... không có dòng) |
 | US30 | OANDA:US30USD (cfd) | streaming, close 50751.5 | YM=F | 13706 / 4456 | giữ. `^DJI` có nến nhưng chỉ 7 nến 1h/ngày: backtest (ngày hợp lệ >= 8 nến) ra 0 lệnh nên dùng YM=F |
-| GER40 | TVC:DEU40 (cfd) | streaming, close 25917.06 | ^GDAXI | 6557 / 2041 | giữ (`OANDA:DE30EUR` cũng có; chọn TVC vì khớp ^GDAXI 25917.05) |
+| GER40 | OANDA:DE30EUR (cfd) | streaming, close 25844.8, ATR H1 62.30 (gọi lại 06/12 10:18 UTC, sau review) | ^GDAXI | 6557 / 2041 | giữ. Đổi từ `TVC:DEU40` (DAX tiền mặt, chỉ cập nhật giờ Xetra nên bị coi nhầm là realtime). `^GDAXI` là chỉ số tiền mặt, KHÔNG cùng công cụ với CFD DE30EUR: backtest chỉ xấp xỉ |
 | BTCUSD | BITSTAMP:BTCUSD (crypto) | streaming, close 44737.27 | BTC-USD | 17475 / 5706 | giữ (BINANCE:BTCUSDT, COINBASE:BTCUSD, KRAKEN:BTCUSD cũng có) |
 | **US500** | không có nguồn thời gian thực | `SP:SPX` 7297.07 = `delayed_streaming_600`; `CME_MINI:ES1!` delayed 600 s | ^GSPC, ES=F có nến | OK | **BỎ** |
 | **US100** | không có nguồn thời gian thực | `NASDAQ:NDX` `delayed_streaming_900`; `CME_MINI:NQ1!` delayed 600 s | ^NDX, NQ=F có nến | OK | **BỎ** |
@@ -62,7 +62,7 @@ Ghi chú: `FX:USOIL` thuộc sàn `FX` (FXCM) của TradingView, không phải C
 | SILVER | 388 | -0.0443 |
 | OIL | 380 | -0.1647 |
 | US30 | 418 | -0.0447 |
-| GER40 | 461 | +0.0394 |
+| GER40 | OANDA:DE30EUR (cfd) | streaming, close 25844.8, ATR H1 62.30 (gọi lại 06/12 10:18 UTC, sau review) | ^GDAXI | 6557 / 2041 | giữ. Đổi từ `TVC:DEU40` (DAX tiền mặt, chỉ cập nhật giờ Xetra nên bị coi nhầm là realtime). `^GDAXI` là chỉ số tiền mặt, KHÔNG cùng công cụ với CFD DE30EUR: backtest chỉ xấp xỉ |
 | BTCUSD | 440 | -0.0524 |
 
 (Mã chéo không chạy được backtest.) Gần như mọi mã có kỳ vọng <= 0: nhãn "chưa chứng minh có lợi thế" đúng cho gần mọi mục.
@@ -85,3 +85,9 @@ Lần chạy thật chưa kiểm được đường "có ứng viên" trên dữ
 ## 5. Kiểm thử
 
 `pytest -q`: 3.10 và 3.12 đều xanh (số lượng ở tin nhắn bàn giao). Test mới trong `tests/test_scan.py` (không mạng): `scan_many` (nhóm theo screener, khớp theo ticker, cô lập lỗi), lọc ứng viên (mua/bán, TP gần nhất đạt R:R, ĐỨNG NGOÀI, đóng cửa, trễ, thiếu dữ liệu, dòng hỏng), `NEWS_BLACKOUT` (biên 15/16 phút), lịch lỗi, từng khóa xếp hạng và thứ tự ưu tiên giữa các khóa, `--top`, đệm backtest (thiếu/hỏng/chỉ h4h1), `SPEC_UNVERIFIED` cho `risk`/`plan`/CLI, mã chéo vẫn `UNSUPPORTED_SYMBOL`, BTC mở 24/7, CLI `scan` (JSON, văn bản, lỗi tham số, không dữ liệu), `backtest` ghi đệm, và mục "Khuyến nghị hôm nay" của skill.
+
+## 6. Sửa sau review
+
+- GER40 -> `OANDA:DE30EUR`; `tv.analyze` thêm chốt độ mới: nến ngày của máy quét cũ hơn 4 ngày thì `realtime=false` (fixture `test_econ_calendar` được đặt `time` mới cho ngày 08/12).
+- `session` theo lớp (`fx|metal|energy|index_us|index_eu|crypto`, cấu hình `session:` trong YAML; xem `app/session.py`), test biên giờ từng lớp. Giờ mùa đông; giờ hè chưa xử lý. MVP không đổi.
+- `scan` text: lịch lỗi in "không kiểm được lịch tin"; R:R ghi "(ước lượng)" khi `spread_verified` false; backtest in giờ ghi đệm.

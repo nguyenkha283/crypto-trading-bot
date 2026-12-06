@@ -148,10 +148,10 @@ Mỗi ứng viên in đúng khuôn, số gõ lại **nguyên văn** từ JSON (`
 
 ```
 <n>. <symbol> — MUA | BÁN (<side> buy = MUA, sell = BÁN)
-   Vào: <entry_mt5> · SL: <sl_mt5> · TP: <tp_mt5> · R:R <rr_display>
+   Vào: <entry_mt5> · SL: <sl_mt5> · TP: <tp_mt5> · R:R <rr_display> (thêm "ước lượng" khi `rr_estimated` true)
    Lý do: <các chuỗi trong reasons>
    Backtest h4h1: kỳ vọng <backtest.expectancy_r> R, <backtest.trades> lệnh   |   chưa có (backtest null: nói "chưa chạy backtest")
-   Tin sắp ra: <news_next_high: title (currency) time_vn giờ VN>   |   không có tin High trong 24 giờ tới
+   Tin sắp ra: <news_next_high: title (currency) time_vn giờ VN>   |   không có tin High trong 24 giờ tới (CHỈ khi `scan.calendar_ok` true)   |   không kiểm được lịch tin (khi `scan.calendar_ok` false hoặc `warnings` có `NEWS_UNKNOWN`: không bao giờ ghi "không có tin")
    Nhãn: <chưa chứng minh có lợi thế> <cần Spec để tính lot>
 ```
 

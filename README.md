@@ -43,7 +43,7 @@ Bot chỉ gợi ý; bạn tự đặt lệnh trên trang thi.
 
 Mã (`config/instruments.yaml`): GOLD, EURUSD, GBPUSD, USDJPY, AUDUSD (đã có Specification thật, tính lot được) và mã mới USDCAD, USDCHF, NZDUSD,
 EURGBP, EURJPY, GBPJPY, AUDJPY, SILVER, OIL, US30, GER40, BTCUSD. Mã mới có `spec_verified: false`: bot quét, phân tích và backtest được,
-nhưng `risk`/`plan` từ chối `SPEC_UNVERIFIED`. Mã chéo (EURGBP, EURJPY, GBPJPY, AUDJPY) chưa hỗ trợ tính lot (`UNSUPPORTED_SYMBOL`).
+nhưng `risk`/`plan` từ chối `SPEC_UNVERIFIED`. Mã chéo (EURGBP, EURJPY, GBPJPY, AUDJPY) chỉ được quét trong `scan`: chưa hỗ trợ `tv`, `backtest` và tính lot (`UNSUPPORTED_SYMBOL`).
 US500, US100 chưa có (không tìm được nguồn TradingView thời gian thực), xem `claude/reports/US-01-code.md`.
 
 **Mở tính lot cho mã mới:** chụp màn hình Specification của mã đó trên app XM (contract size, lot step, lot tối thiểu) và gửi cho Claude;

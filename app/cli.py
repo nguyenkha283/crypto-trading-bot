@@ -285,8 +285,8 @@ def _run_new(a) -> int:
             return _news_calendar(a, key, cfg)
         if key == "market":
             now = a.now or datetime.now(timezone.utc)
-            st = session.market_status(a.symbol, now)
             inst = cfg.instruments[a.symbol]
+            st = session.market_status(a.symbol, now, inst.session)
             payload = {"symbol": a.symbol, "status": st, "now_utc": now.astimezone(timezone.utc).isoformat(),
                        "now_vn": _vn_time(now), "tv_symbol": inst.tv_symbol, "tv_exchange": inst.tv_exchange,
                        "note": session.NOTE}

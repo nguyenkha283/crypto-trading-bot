@@ -29,6 +29,7 @@ _PIVOT_COLS = ("S3", "S2", "S1", "Middle", "R1", "R2", "R3")
 PIVOT_RES = "15"  # pivot Classic gần giá; hậu tố |60 cho pivot quá xa để lọc 2 x ATR H1
 BIAS_THRESHOLD = Decimal("0.1")  # ngưỡng NEUTRAL của TradingView cho Recommend.All
 REALTIME_MODE = "streaming"
+STALE_BAR = timedelta(days=4)  # nến ngày của máy quét cũ hơn thế thì dữ liệu coi là không mới
 
 COLUMNS: List[str] = (
     ["close", "ATR|60"]
@@ -205,9 +206,19 @@ def analyze(inst: Instrument, now: Optional[datetime] = None, fetch: Optional[Fe
     sup, res = analysis.filter_levels(price_q, [v for v in pivots.values() if v is not None], atr_q)
 
     mode = cols["update_mode"] if isinstance(cols["update_mode"], str) else None
-    market = session.market_status(inst.symbol, now)
-    # thị trường đóng thì máy quét vẫn có thể báo "streaming": giá chỉ là giá đóng cửa gần nhất
-    realtime = mode == REALTIME_MODE and market == session.OPEN
+    market = session.market_status(inst.symbol, now, inst.session)
+    # `time` của máy quét = giờ MỞ nến ngày hiện tại (không phải giờ tick cuối): chỉ để tham khảo và chặn dữ liệu cũ
+    t, bar_time, bar_dt = _num(cols["time"]), None, None
+    if t is not None and t > 0:
+        try:
+            bar_dt = datetime.fromtimestamp(int(t), timezone.utc)
+            bar_time = bar_dt.isoformat()
+        except (OverflowError, OSError, ValueError):
+            bar_dt = bar_time = None
+    stale = bar_dt is not None and now - bar_dt > STALE_BAR
+    # thị trường đóng thì máy quét vẫn có thể báo "streaming": giá chỉ là giá đóng cửa gần nhất;
+    # nến ngày cũ hơn 4 ngày = nguồn đóng băng (vd. chỉ số tiền mặt ngoài giờ), không coi là thời gian thực
+    realtime = mode == REALTIME_MODE and market == session.OPEN and not stale
     warnings = [] if realtime else [codes.DATA_DELAYED]
     holiday = False
     if holiday_check:
@@ -217,13 +228,6 @@ def analyze(inst: Instrument, now: Optional[datetime] = None, fetch: Optional[Fe
             holiday = False
     if holiday:  # chỉ cảnh báo thanh khoản; `realtime` chỉ nói về độ mới dữ liệu (quyết định 06/12)
         warnings.append(codes.HOLIDAY)
-    # `time` của máy quét = giờ MỞ nến ngày hiện tại (không phải giờ tick cuối): chỉ để tham khảo
-    t, bar_time = _num(cols["time"]), None
-    if t is not None and t > 0:
-        try:
-            bar_time = datetime.fromtimestamp(int(t), timezone.utc).isoformat()
-        except (OverflowError, OSError, ValueError):
-            bar_time = None
     rsi = {}
     for k, tf in TFS:
         r = _num(cols[f"RSI|{tf}"])
@@ -246,7 +250,7 @@ def analyze(inst: Instrument, now: Optional[datetime] = None, fetch: Optional[Fe
     if market != session.OPEN:
         msg = "Thị trường đang đóng: giá là giá đóng cửa gần nhất, không phân tích như giá trực tiếp. " + msg
     elif not realtime:
-        msg += f" Dữ liệu không phải thời gian thực (update_mode={mode!r})."
+        msg += f" Dữ liệu không phải thời gian thực (update_mode={mode!r}{', nến cũ hơn 4 ngày' if stale else ''})."
     if holiday:
         msg += " Hôm nay là ngày lễ của một đồng tiền của mã (HOLIDAY): thanh khoản mỏng, giá dễ giật."
     if not sup and not res:

@@ -16,6 +16,7 @@ DEFAULT_PATH = Path(__file__).resolve().parent.parent / "config" / "instruments.
 # XXXUSD/USDXXX: cặp có USD; CROSS: cặp chéo (chưa hỗ trợ tính lot); INDEX: chỉ số CFD; CRYPTO: tiền mã hóa CFD.
 # INDEX/CRYPTO chỉ dùng để quét (US-01); tính lot cần Spec thật (spec_verified: true) và quy đổi tiền tệ riêng.
 QUOTE_TYPES = ("XXXUSD", "USDXXX", "CROSS", "INDEX", "CRYPTO")
+SESSIONS = ("fx", "metal", "energy", "index_us", "index_eu", "crypto")  # lớp giờ giao dịch, app/session.py
 SPEC_FIELDS = ("contract_size", "lot_step", "min_lot")
 
 
@@ -37,6 +38,7 @@ class Instrument:
     tv_exchange: str
     currencies: Tuple[str, ...]
     yahoo_symbol: str = ""  # mã Yahoo cho dữ liệu lịch sử (backtest, US-09)
+    session: str = "fx"
     spec_verified: bool = True  # đã đối chiếu Spec (contract_size/lot_step/min_lot) trên app XM; false thì risk/plan từ chối
 
 
@@ -74,7 +76,7 @@ def _currencies(sym: str, v) -> Tuple[str, ...]:
 def _parse_instrument(sym: str, raw) -> Instrument:
     if not isinstance(raw, dict):
         raise InstrumentConfigError(f"{sym}: mục mã phải là một bảng trường")
-    for f in ("quote_type", "contract_size", "lot_step", "min_lot", "digits", "spec_verified",
+    for f in ("quote_type", "contract_size", "lot_step", "min_lot", "digits", "spec_verified", "session",
               "spread_ref", "spread_verified", "tv_symbol", "tv_exchange", "currencies", "yahoo_symbol"):
         if f not in raw:
             raise InstrumentConfigError(f"{sym}.{f}: thiếu trường")
@@ -87,6 +89,9 @@ def _parse_instrument(sym: str, raw) -> Instrument:
     sv = raw["spread_verified"]
     if not isinstance(sv, bool):
         raise InstrumentConfigError(f"{sym}.spread_verified: cần là true/false, nhận {sv!r}")
+    ses = raw["session"]
+    if ses not in SESSIONS:
+        raise InstrumentConfigError(f"{sym}.session: phải là một trong {SESSIONS}, nhận {ses!r}")
     spv = raw["spec_verified"]
     if not isinstance(spv, bool):
         raise InstrumentConfigError(f"{sym}.spec_verified: cần là true/false, nhận {spv!r}")
@@ -108,6 +113,7 @@ def _parse_instrument(sym: str, raw) -> Instrument:
         currencies=_currencies(sym, raw["currencies"]),
         yahoo_symbol=_str(sym, "yahoo_symbol", raw["yahoo_symbol"]),
         spec_verified=spv,
+        session=ses,
     )
 
 

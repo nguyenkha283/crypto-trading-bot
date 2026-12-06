@@ -139,7 +139,7 @@ def _one(inst: Instrument, pre, now, cal, cfg: InstrumentsConfig, backtest_dir) 
         f"Xu hướng H4/H1/M15: {b['h4']}/{b['h1']}/{b['m15']} (điểm {sc['h4']}/{sc['h1']}/{sc['m15']}) → {d['conclusion']}",
         f"SL ngoài {'hỗ trợ' if side == 'buy' else 'kháng cự'} {mt5_num(sl_level, dg)} thêm max(spread, 0,5 x ATR H1 {d['atr_h1']}); "
         f"TP tại mức cản {mt5_num(tp, dg)}",
-        f"R:R {vn(rr2, 2)} (đã trừ spread {inst.spread_ref})",
+        f"R:R {vn(rr2, 2)} (đã trừ spread {inst.spread_ref}{'' if inst.spread_verified else ', spread ước lượng'})",
     ]
     warnings = []
     if not cal_ok:
@@ -150,7 +150,7 @@ def _one(inst: Instrument, pre, now, cal, cfg: InstrumentsConfig, backtest_dir) 
     return {
         "symbol": sym, "side": side, "conclusion": d["conclusion"], "score": dict(sc),
         "entry_mt5": mt5_num(entry, dg), "sl_mt5": mt5_num(sl, dg), "tp_mt5": mt5_num(tp, dg),
-        "rr": float(floor_dp(rr, 4)), "rr_display": vn(rr2, 2), "atr_h1": d["atr_h1"],
+        "rr": float(floor_dp(rr, 4)), "rr_display": vn(rr2, 2), "rr_estimated": not inst.spread_verified, "atr_h1": d["atr_h1"],
         "news_next_high": nxt, "spec_verified": inst.spec_verified, "lot_note": _lot_note(inst),
         "backtest": ({"expectancy_r": bt["expectancy_r"], "trades": bt["trades"], "mode": bt["mode"],
                       "generated_utc": bt["generated_utc"]} if bt else None),
@@ -176,11 +176,13 @@ def to_text(p: dict) -> str:
         n = c["news_next_high"]
         bt = c["backtest"]
         L.append(f"{i}. {c['symbol']} {'MUA' if c['side'] == 'buy' else 'BÁN'} · vào {c['entry_mt5']} · SL {c['sl_mt5']} · "
-                 f"TP {c['tp_mt5']} · R:R {c['rr_display']}")
+                 f"TP {c['tp_mt5']} · R:R {c['rr_display']}{' (ước lượng)' if c['rr_estimated'] else ''}")
         for r in c["reasons"]:
             L.append(f"   - {r}")
-        L.append("   Backtest h4h1: " + (f"kỳ vọng {c['backtest']['expectancy_r']} R, {bt['trades']} lệnh" if bt else "chưa có (chạy `backtest`)"))
-        L.append("   Tin sắp ra: " + (f"{n['title']} ({n['currency']}) {n['time_vn']} giờ VN" if n else "không có tin High trong 24 giờ tới"))
+        L.append("   Backtest h4h1: " + (f"kỳ vọng {bt['expectancy_r']} R, {bt['trades']} lệnh (chạy lúc {bt['generated_utc'][:16].replace('T', ' ')} UTC)" if bt else "chưa có (chạy `backtest`)"))
+        L.append("   Tin sắp ra: " + (f"{n['title']} ({n['currency']}) {n['time_vn']} giờ VN" if n else
+                                                  "không kiểm được lịch tin" if codes.NEWS_UNKNOWN in c["warnings"] else
+                                                  "không có tin High trong 24 giờ tới"))
         flags = (["chưa chứng minh có lợi thế"] if unproven_label(c) else []) + ([c["lot_note"]] if c["lot_note"] else [])
         if flags:
             L.append("   [" + "; ".join(flags) + "]")
