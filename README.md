@@ -51,6 +51,12 @@ US500, US100 chưa có (không tìm được nguồn TradingView thời gian th�
 **Mở tính lot cho mã mới:** chụp màn hình Specification của mã đó trên app XM (contract size, lot step, lot tối thiểu) và gửi cho Claude;
 điền `contract_size`, `lot_step`, `min_lot`, đổi `spec_verified: true` trong `config/instruments.yaml`. Không bao giờ đoán các số này.
 
+## Tin tức chữ (US-16)
+
+Khi bạn hỏi Claude Code "tin tức EURUSD" hoặc "news GOLD", skill `xm-analyst` có thể tóm tắt tối đa 5 ý tin 24 giờ qua (WebSearch, tối đa 2 lượt),
+mỗi ý kèm tên trang, liên kết và giờ đăng. Đây chỉ là bối cảnh: không đổi kết luận, mức giá, lot hay quyết định từ chối của CLI.
+Phần này **chỉ có khi hỏi qua Claude Code**, không có trên Telegram (Telegram chỉ gửi tiêu đề lịch kinh tế). Không có WebSearch thì bỏ phần này và nói rõ.
+
 ## Deploy lên Oracle
 
 Đẩy code lên `main` → GitHub Actions SSH vào máy Oracle, đồng bộ code và chạy

@@ -93,3 +93,26 @@ def test_skill_description_triggers():
     r = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "plan|sl-offset" in r and "kế hoạch GOLD, equity 1040" in r
     assert "Daily Arena" not in r and "chưa có code" not in r
+
+
+def test_skill_news_context_section():
+    # US-16: tin chữ chỉ là bối cảnh, phải có nguồn, không đổi kết luận
+    t = SKILL.read_text(encoding="utf-8")
+    assert "## Bối cảnh tin tức" in t
+    sec = t.split("## Bối cảnh tin tức", 1)[1].split("\n## ", 1)[0]
+    assert "không bao giờ đổi kết luận, mức giá, lot hay quyết định từ chối" in sec
+    assert "tên trang, liên kết, giờ đăng" in sec
+    assert "tối đa 2 lượt" in sec and "Tối đa **5 ý**" in sec
+    assert "Không tìm thấy tin đáng chú ý trong 24 giờ qua." in sec
+    assert "Không trích số liệu giá" in sec
+    assert "Không mở trang của sàn XM" in sec
+    assert "WebSearch không có" in sec
+    desc = re.search(r"^description: (.*)$", t, re.M).group(1)
+    assert '"tin tức"' in desc and '"news"' in desc
+    assert t.rstrip().endswith("`" + __import__("app").DISCLAIMER + "`")
+
+
+def test_readme_news_section():
+    t = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "## Tin tức chữ" in t
+    assert "không có trên Telegram" in t

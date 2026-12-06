@@ -1,6 +1,6 @@
 ---
 name: xm-analyst
-description: Phân tích đa khung (H4/H1/M15) một mã XM như GOLD, EURUSD, USDJPY bằng dữ liệu TradingView (lệnh `tv`) và quy tắc viết sẵn trong uv run python -m app.cli. Dùng khi người dùng hỏi "phân tích GOLD", "nhận định EURUSD", "xem USDJPY", "kế hoạch lệnh", "kế hoạch GOLD", "lot", "vào lệnh", "tính lot", "khuyến nghị hôm nay", "quét thị trường", "danh mục", "ghi lệnh", "đóng lệnh". Chỉ gợi ý, không đặt lệnh.
+description: Phân tích đa khung (H4/H1/M15) một mã XM như GOLD, EURUSD, USDJPY bằng dữ liệu TradingView (lệnh `tv`) và quy tắc viết sẵn trong uv run python -m app.cli. Dùng khi người dùng hỏi "phân tích GOLD", "nhận định EURUSD", "xem USDJPY", "kế hoạch lệnh", "kế hoạch GOLD", "lot", "vào lệnh", "tính lot", "khuyến nghị hôm nay", "quét thị trường", "danh mục", "ghi lệnh", "đóng lệnh", "tin tức", "news". Chỉ gợi ý, không đặt lệnh.
 ---
 
 # xm-analyst: phân tích đa khung một mã
@@ -206,6 +206,21 @@ uv run python -m app.cli prob --symbol GOLD [--side buy|sell] --json
 - `status` = `FEW_TRADES` (dưới 30 lệnh) hoặc `plan.history` null / `warnings` có `HISTORY_UNAVAILABLE`: nói "không đủ dữ liệu lịch sử", không đưa tỷ lệ. `HISTORY_UNAVAILABLE`
   chỉ là cảnh báo, kế hoạch vẫn hợp lệ; muốn có số thì chạy `prob --symbol <MÃ>` (lệnh này tải dữ liệu Yahoo và lưu đệm; `plan` chỉ đọc đệm).
 - `scan.candidates[].history` (tỷ lệ chạm TP lịch sử từ đệm backtest, mọi chiều): gõ lại như trên; null hoặc `FEW_TRADES` thì ghi "chưa đủ dữ liệu".
+
+## Bối cảnh tin tức (khi người dùng hỏi "tin tức <mã>", "news <mã>", hoặc kèm trong phân tích/kế hoạch)
+
+Đặt **sau** phần số liệu (sau khuôn trả lời hoặc khuôn kế hoạch, trước câu miễn trừ), tách bằng tiêu đề riêng `Bối cảnh tin tức (chỉ để tham khảo)`.
+Tin chữ **chỉ là bối cảnh**: **không bao giờ đổi kết luận, mức giá, lot hay quyết định từ chối** do CLI đưa ra. Tin nghe "tốt" hay "xấu" cũng không được dùng để
+đổi `TĂNG`/`GIẢM`/`ĐỨNG NGOÀI`, không gỡ một từ chối, không đề xuất mức hay lot khác.
+
+- Công cụ: WebSearch (chế độ standard), **tối đa 2 lượt**, giới hạn 24 giờ qua. Truy vấn theo đồng tiền của mã, lấy từ
+  `uv run python -m app.cli news-calendar --symbol <MÃ> --json` → `news_calendar.currencies` (ví dụ EURUSD: "EUR USD news").
+- Tối đa **5 ý**; mỗi ý một câu kèm nguồn đầy đủ `[tên trang, liên kết, giờ đăng]`. Ý không có đủ ba thứ (tên, liên kết, giờ đăng trong 24 giờ) thì bỏ.
+- Không có nguồn đáng tin trong 24 giờ: ghi đúng "Không tìm thấy tin đáng chú ý trong 24 giờ qua."
+- **Không trích số liệu giá** từ bài báo (giá, mức, mục tiêu của bài); giá chỉ lấy từ `tv`. Không suy ra khuyến nghị từ tin.
+- WebSearch không có hoặc lỗi: bỏ mục này và nói rõ "không có công cụ tìm tin, bỏ phần tin tức"; không thay bằng nguồn khác.
+- Không mở trang của sàn XM (luật cứng 1) và không dùng công cụ trình duyệt; chỉ đọc kết quả WebSearch.
+- Phần này chỉ có khi hỏi qua Claude Code; Telegram chỉ gửi tiêu đề lịch kinh tế.
 
 ## Khuôn trả lời (tiếng Việt, giờ VN GMT+7)
 
