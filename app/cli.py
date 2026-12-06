@@ -8,11 +8,11 @@ from datetime import datetime, timedelta, timezone
 from decimal import ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP, Decimal, InvalidOperation
 
 from . import DISCLAIMER, codes
-from . import analysis, backtest as bt_mod, econ_calendar, history as hist_mod, plan as plan_mod, portfolio as pf_mod, price_check, probability as prob_mod, scan as scan_mod, session, tv as tv_mod
+from . import analysis, backtest as bt_mod, econ_calendar, exits as exits_mod, history as hist_mod, plan as plan_mod, portfolio as pf_mod, price_check, probability as prob_mod, scan as scan_mod, session, tv as tv_mod
 from . import strategy as strategy_mod, ta as ta_mod, walkforward as wf_mod
 from .fmt import mt5_num, vn
 from .instruments import InstrumentConfigError, load_config
-from .risk import RiskResult, calc_lot
+from .risk import RiskResult, buffer_stats, calc_lot
 
 RISK_HELP = """\
 Quy ước giá: entry, sl và giá hiện tại đều là giá BÁN (bid) trên XM.
@@ -158,10 +158,14 @@ def build_parser() -> argparse.ArgumentParser:
     ps.add_argument("--now", type=_iso, default=None, help="ISO 8601 (mặc định: bây giờ)")
     pli = sub.add_parser("pos-list", help="Danh mục lệnh mở + lãi/lỗ thả nổi (giá TradingView) + rủi ro mở")
     pli.add_argument("--all", action="store_true", help="gồm cả lệnh đã đóng")
+    pa = sub.add_parser("pos-advice", help="Gợi ý giữ / cân nhắc đóng / dời SL cho lệnh đang mở theo quy tắc viết sẵn (US-17)")
+    pa.add_argument("--id", type=int, default=None, help="chỉ một lệnh (mặc định: mọi lệnh đang mở)")
+    pa.add_argument("--equity", type=_dec, default=None, help="cần cùng --peak để kiểm MARGIN_LOW")
+    pa.add_argument("--peak", type=_dec, default=None)
     pb = sub.add_parser("prob", help="Thống kê quá khứ: biên độ giá, biên độ ngày, tỷ lệ chạm TP của tín hiệu (US-15)")
     pb.add_argument("--symbol", required=True)
     pb.add_argument("--side", choices=("buy", "sell"), default=None, help="chỉ tính lệnh cùng chiều (mặc định: cả hai)")
-    for sp in (c, lv, m, d, pl, so, bt, sc, wf, pb, po, pc, ps, pli):
+    for sp in (c, lv, m, d, pl, so, bt, sc, wf, pb, po, pc, ps, pli, pa):
         sp.add_argument("--json", action="store_true", help="in JSON theo hợp đồng schema_version 1")
     return p
 
@@ -605,6 +609,83 @@ def _pos_list(a, key: str) -> int:
     return 0
 
 
+def _run_advice(a) -> int:
+    key, js = "pos_advice", a.json
+    try:
+        if (a.equity is None) != (a.peak is None):
+            raise ValueError("--equity và --peak phải đi cùng nhau")
+        buf = None
+        if a.equity is not None:
+            if not (0 < a.equity <= MAX_ABS and 0 < a.peak <= MAX_ABS):
+                raise ValueError("--equity và --peak phải là số hữu hạn > 0")
+            buf = buffer_stats(a.equity, a.peak)[2]
+    except ValueError as e:
+        return _fail(codes.BAD_INPUT, f"Đầu vào không hợp lệ: {e}", js, key)
+    try:
+        xc = exits_mod.load()
+        strat = strategy_mod.load()
+        cfg = load_config()
+        opens = pf_mod.list_positions()
+        if a.id is not None:
+            opens = [q for q in opens if q["id"] == a.id]
+            if not opens:
+                return _fail(codes.POSITION_NOT_FOUND, f"Không có lệnh đang mở id {a.id} trong danh mục.", js, key, 2)
+    except exits_mod.ExitConfigError as e:
+        return _fail(codes.CONFIG_ERROR, f"Lỗi cấu hình: {e}", js, key)
+    except strategy_mod.StrategyError as e:
+        return _fail(codes.CONFIG_ERROR, f"Lỗi cấu hình: {e}", js, key)
+    except pf_mod.PortfolioError as e:
+        return _fail(e.code, e.message, js, key, 1 if e.code in (codes.BAD_INPUT, codes.CONFIG_ERROR) else 2)
+    except (InstrumentConfigError, OSError) as e:
+        return _fail(codes.CONFIG_ERROR, f"Lỗi cấu hình: {e}", js, key)
+    missing = sorted({q["symbol"] for q in opens} - set(cfg.instruments))
+    if missing:
+        return _fail(codes.CONFIG_ERROR, f"Lỗi cấu hình: mã {missing} trong danh mục không có trong config/instruments.yaml.", js, key)
+    warns = []
+    tvs, news_rows, cal = {}, {}, None
+    for sym in dict.fromkeys(q["symbol"] for q in opens):  # mỗi mã một lần gọi tv / lịch
+        try:
+            r = tv_mod.analyze(cfg.instruments[sym])
+            tvs[sym] = r.data if r.ok else None
+        except tv_mod.UnsupportedExchange:
+            tvs[sym] = None
+    if opens:
+        try:
+            cal = econ_calendar.load()
+            now = econ_calendar._now()
+            for sym in tvs:
+                news_rows[sym] = econ_calendar.events(sym, now, float(xc.news_minutes) / 60, 0, cal=cal, config=cfg)
+        except econ_calendar.CalendarError:
+            warns.append(codes.NEWS_UNKNOWN)
+    items = []
+    for q in opens:
+        adv = exits_mod.evaluate(q, tvs[q["symbol"]], news_rows.get(q["symbol"]), xc, buf)
+        items.append({"id": q["id"], "symbol": q["symbol"], "side": q["side"], "lot": q["lot"], "entry": q["entry"],
+                      "sl": q["sl"], "tp": q["tp"], "price": (tvs[q["symbol"]] or {}).get("price"),
+                      "price_source": pf_mod.PRICE_SOURCE, "edge_status": strat.edge_status,
+                      "advice": [x.to_dict() for x in adv], "disclaimer": DISCLAIMER})
+    for c in (codes.DATA_DELAYED, codes.NO_DATA):
+        if any(x["code"] == c for it in items for x in it["advice"]):
+            warns.append(c)
+    msg = f"{len(items)} lệnh đang mở." if items else "Không có lệnh đang mở."
+    if buf is None and items:
+        msg += " Chưa có --equity/--peak: bỏ qua MARGIN_LOW."
+    if not js:
+        L = [f"Gợi ý cho {len(items)} lệnh đang mở (chỉ là gợi ý quản lý rủi ro; bạn tự quyết và tự thao tác trên trang thi)"]
+        for it in items:
+            L.append(f"#{it['id']} {it['symbol']} {it['side']} {it['lot']} lot · vào {it['entry']} · SL {it['sl'] or 'KHÔNG CÓ'} · "
+                     f"TP {it['tp'] or 'không có'} · giá TradingView {it['price'] if it['price'] is not None else '-'}"
+                     f" · quy tắc vào lệnh: edge_status {it['edge_status']}")
+            for x in it["advice"]:
+                nums = ", ".join(f"{k}={v}" for k, v in x["numbers"].items())
+                L.append(f"  - [{x['code']}] {x['action']} · edge_status {x['edge_status']}: {x['reason']}" + (f" ({nums})" if nums else ""))
+        L.append(msg)
+        print("\n".join(L) + "\n" + DISCLAIMER)
+        return 0
+    print(json.dumps(_envelope(key, True, codes.OK, msg, warns, items), ensure_ascii=False, indent=2))
+    return 0
+
+
 def _run_backtest(a) -> int:
     key, js = "backtest", a.json
     sym = a.symbol.strip().upper()
@@ -805,7 +886,7 @@ def main(argv=None) -> int:
     try:
         a = build_parser().parse_args(args)
     except ArgError as e:
-        key = (args[0].replace("-", "_") if args and (args[0] in NEW_CMDS or args[0] in ("backtest", "scan", "walkforward", "pos-open", "pos-close", "pos-sl", "pos-list", "prob")) else
+        key = (args[0].replace("-", "_") if args and (args[0] in NEW_CMDS or args[0] in ("backtest", "scan", "walkforward", "pos-open", "pos-close", "pos-sl", "pos-list", "pos-advice", "prob")) else
                PLAN_CMDS.get(args[0], "risk") if args else "risk")
         return _fail(codes.BAD_INPUT, f"Tham số không hợp lệ: {e}", want_json, key)
     if a.cmd in NEW_CMDS:
@@ -814,6 +895,8 @@ def main(argv=None) -> int:
         return _run_plan(a)
     if a.cmd in ("pos-open", "pos-close", "pos-sl", "pos-list"):
         return _run_pos(a)
+    if a.cmd == "pos-advice":
+        return _run_advice(a)
     if a.cmd == "backtest":
         return _run_backtest(a)
     if a.cmd == "scan":

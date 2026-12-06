@@ -1,0 +1,15 @@
+# Ngưỡng quy tắc gợi ý đóng lệnh của `pos-advice` (US-17). Chỉ là gợi ý quản lý rủi ro; người dùng tự quyết.
+# Giá trị sai -> CONFIG_ERROR (không tự đoán). Kết quả backtest ngoài mẫu: claude/reports/US-17-exits.md
+news_minutes: 30      # NEWS_SOON: tin High của đồng tiền của mã trong N phút tới (0 < N <= 1440)
+near_atr: 0.25        # NEAR_TARGET / NEAR_SL: giá cách TP, SL hoặc vùng cản <= x ATR H1 (0 < x <= 10)
+profit_lock_r: 1      # PROFIT_LOCK: lãi thả nổi >= x R (R = |vào - SL gốc|) (0 < x <= 100)
+margin_low_pct: 30    # MARGIN_LOW: % biên còn lại < x (0 < x <= 100), cùng định nghĩa BUFFER_LOW của risk
+# unproven | proven_oos. Chỉ TREND_REVERSED và PROFIT_LOCK được backtest (cùng cách chia trong/ngoài mẫu với US-10);
+# mọi quy tắc khác chưa được kiểm nên là unproven. Quy tắc unproven vẫn hiện như quản lý rủi ro, kèm nhãn.
+edge_status:
+  TREND_REVERSED: unproven
+  NEWS_SOON: unproven
+  NEAR_TARGET: unproven
+  NEAR_SL: unproven
+  PROFIT_LOCK: unproven
+  MARGIN_LOW: unproven

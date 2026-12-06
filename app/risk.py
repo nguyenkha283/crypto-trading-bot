@@ -51,6 +51,15 @@ class RiskResult:
     digits: int = 5
 
 
+def buffer_stats(equity, peak, initial=1000):
+    """(peak đã nâng, biên, % biên) theo luật -20%: peak = max(peak, equity, initial); biên = equity - 0,8 x peak;
+    % biên = biên / (0,2 x peak) x 100. Một chỗ duy nhất cho `calc_lot` và `exits` (MARGIN_LOW)."""
+    equity, peak, initial = D(str(equity)), D(str(peak)), D(str(initial))
+    peak = max(peak, equity, initial)
+    buffer = equity - D("0.8") * peak
+    return peak, buffer, buffer / (D("0.2") * peak) * 100
+
+
 def _floor_step(x: Decimal, step: Decimal) -> Decimal:
     return (x / step).to_integral_value(rounding=ROUND_FLOOR) * step
 
@@ -137,12 +146,10 @@ def _calc(symbol, equity, peak, entry, sl, open_risk, free_margin, risk_pct,
         return res
 
     # đỉnh
-    new_peak = max(peak, equity, initial)
+    new_peak, buffer, buffer_pct = buffer_stats(equity, peak, initial)
     if new_peak > peak:
         res.warnings.append(codes.PEAK_RAISED)
     peak = new_peak
-    buffer = equity - D("0.8") * peak
-    buffer_pct = buffer / (D("0.2") * peak) * 100
     spr = inst.spread_ref if spr_in is None else spr_in
     fm = equity if fm_in is None else fm_in
     res.peak, res.buffer, res.buffer_pct, res.spread, res.free_margin = peak, buffer, buffer_pct, spr, fm
