@@ -128,4 +128,6 @@ Luật cứng giữ nguyên: không chạm XM, mọi số do CLI tính, rủi ro
 | D | Xác suất biến động: tần suất chạm TP trước SL, biên độ sau từng loại tin, gắn vào kế hoạch | Là thống kê quá khứ, không phải dự báo; ghi rõ trong câu trả lời |
 | E | Tóm tắt tin tức chữ kèm nguồn | Mục "bối cảnh", không vào công thức ra lệnh |
 
-Cần người dùng chốt khi bắt đầu Phase 2: danh sách mã (kèm ảnh Spec mã muốn tính lot) và thứ tự story.
+**Trạng thái 06/12 (nhánh `phase2`):** đã xây xong bằng autopilot (`claude/03-autopilot-phase2.md`): US-14, US-09, US-10, US-01, US-15, US-11, US-16, US-17, US-18 (PR #7–#15), pytest 623 passed (3.10, 3.12).
+Kết luận backtest/walk-forward: quy tắc hiện tại **chưa có lợi thế**, mọi khuyến nghị `edge_status: unproven`.
+Báo cáo và hướng dẫn trải nghiệm: `claude/reports/Phase2-build.md`. **Tiếp theo:** người dùng trải nghiệm (Claude Code trên nhánh `phase2`, bot Telegram trên Oracle), rồi quyết định gộp `phase2` vào `main`.

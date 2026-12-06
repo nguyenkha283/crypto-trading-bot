@@ -5,12 +5,13 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-# Doi "ubuntu" va duong dan neu ban dung user/thu muc khac (xem deploy/README-oracle.md)
-User=ubuntu
-WorkingDirectory=/home/ubuntu/crypto-trading-bot
-EnvironmentFile=/home/ubuntu/crypto-trading-bot/.env
-ExecStart=/home/ubuntu/.local/bin/uv run --with-requirements requirements.txt python -m app.telegram_bot
+# __USER__ va __APP_DIR__ do deploy/install.sh thay bang user/thu muc that
+User=__USER__
+WorkingDirectory=__APP_DIR__
+EnvironmentFile=__APP_DIR__/.env
+ExecStart=__APP_DIR__/.venv/bin/python -m app.telegram_bot
 Restart=on-failure
+# thieu token/chat_id -> thoat ma 1: khong khoi dong lai vo han
 RestartPreventExitStatus=1
 RestartSec=10
 # Han che quyen: bot khong can root, khong mo cong

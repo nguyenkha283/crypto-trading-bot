@@ -9,8 +9,15 @@ Bot **chỉ gợi ý**; mọi lệnh do người dùng tự đặt bằng tay tr
 
 ## Trạng thái
 
-MVP gồm: tính lot an toàn (`risk`), phân tích đa khung (`tv`, `conclude`, `levels`, `market`, `deviation`) và kế hoạch lệnh
-(`plan`, `sl-offset`), kèm kỹ năng Claude Code `xm-analyst`. Phần deploy lên Oracle vẫn giữ nguyên.
+MVP (nhánh `main`): tính lot an toàn (`risk`), phân tích đa khung (`tv`, `conclude`, `levels`, `market`, `deviation`) và kế hoạch lệnh
+(`plan`, `sl-offset`), kèm kỹ năng Claude Code `xm-analyst`.
+
+Phase 2 (nhánh `phase2`, chờ người dùng trải nghiệm rồi mới gộp vào `main`): 17 mã và `scan`, lịch kinh tế (`news-calendar`, chặn quanh tin mạnh),
+backtest và walk-forward, thống kê quá khứ (`prob`), danh mục lệnh ghi tay (`pos-*`), gợi ý đóng lệnh (`pos-advice`), tin tức chữ trong skill
+và bot Telegram chạy trên Oracle. Tóm tắt và hướng dẫn trải nghiệm: `claude/reports/Phase2-build.md`.
+
+**Lưu ý quan trọng:** backtest và walk-forward cho thấy quy tắc hiện tại **chưa có lợi thế** (kỳ vọng ròng âm sau spread). Mọi khuyến nghị
+mang nhãn `edge_status: unproven`. Bot là công cụ kỷ luật và quản lý rủi ro, không phải lời hứa lợi nhuận.
 
 ## Dùng trên Windows (phân tích bằng Claude Code)
 
@@ -56,6 +63,12 @@ US500, US100 chưa có (không tìm được nguồn TradingView thời gian th�
 Khi bạn hỏi Claude Code "tin tức EURUSD" hoặc "news GOLD", skill `xm-analyst` có thể tóm tắt tối đa 5 ý tin 24 giờ qua (WebSearch, tối đa 2 lượt),
 mỗi ý kèm tên trang, liên kết và giờ đăng. Đây chỉ là bối cảnh: không đổi kết luận, mức giá, lot hay quyết định từ chối của CLI.
 Phần này **chỉ có khi hỏi qua Claude Code**, không có trên Telegram (Telegram chỉ gửi tiêu đề lịch kinh tế). Không có WebSearch thì bỏ phần này và nói rõ.
+
+## Bot Telegram (US-18)
+
+`python -m app.telegram_bot` chạy long polling (không mở cổng, không LLM, chỉ trả lời `TELEGRAM_CHAT_ID`). Lệnh: `/scan`, `/phantich MÃ`,
+`/kehoach MÃ buy|sell vào SL TP giáTV giáXM equity đỉnh`, `/open`, `/close`, `/danhmuc`, `/goiy`, `/help`; tự gửi gợi ý đóng lệnh mới mỗi 15 phút
+và tóm tắt 07:30 giờ VN ngày thường. Cài trên Oracle: `deploy/README-oracle.md` (dịch vụ `deploy/systemd/xm-bot.service`).
 
 ## Deploy lên Oracle
 

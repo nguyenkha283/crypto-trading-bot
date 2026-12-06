@@ -45,7 +45,7 @@ uv --version
 - **Repo công khai** (đơn giản nhất):
   ```bash
   cd ~ && git clone https://github.com/nguyenkha283/crypto-trading-bot && cd crypto-trading-bot
-  git checkout phase2
+  git checkout phase2   # bỏ dòng này khi Phase 2 đã gộp vào main
   ```
 - **Repo riêng tư, dùng deploy key**: trên VM chạy `ssh-keygen -t ed25519 -f ~/.ssh/xmbot_deploy -N ""`, thêm nội dung
   `~/.ssh/xmbot_deploy.pub` vào GitHub: repo > Settings > Deploy keys (chỉ đọc). Rồi:
@@ -78,16 +78,18 @@ Ghi chú: ForexFactory có thể trả 429 tạm thời khi gọi dồn; chờ v
 
 ## 8. Bật dịch vụ systemd
 
-Tệp mẫu giả định user `ubuntu` và thư mục `/home/ubuntu/crypto-trading-bot`. Khác thì sửa `User=`, `WorkingDirectory=`,
-`EnvironmentFile=`, `ExecStart=` (đường dẫn `uv` xem bằng `which uv`).
+Dùng script cài đặt sẵn có của repo (`deploy/install.sh`, cũng là script GitHub Actions gọi khi deploy). Script tạo `.venv`,
+cài `requirements.txt`, rồi cài mọi dịch vụ trong `deploy/systemd/` (trong đó có `xm-bot.service`; user và thư mục được điền tự động):
 
 ```bash
-sudo cp deploy/xm-bot.service /etc/systemd/system/xm-bot.service
-sudo systemctl daemon-reload
-sudo systemctl enable --now xm-bot
+cd ~/crypto-trading-bot
+bash deploy/install.sh
 systemctl status xm-bot
 ```
-Thử: nhắn `/help` cho bot trong Telegram. Thiếu token/chat_id thì dịch vụ thoát với mã 1 và log ghi rõ thiếu biến nào.
+Thử: nhắn `/help` cho bot trong Telegram. Thiếu token/chat_id thì dịch vụ thoát với mã 1, log ghi rõ thiếu biến nào và
+systemd không khởi động lại vô hạn (`RestartPreventExitStatus=1`); điền `.env` xong thì `sudo systemctl restart xm-bot`.
+
+Máy Oracle đã chạy bot crypto cũ (xem `deploy/README.md`): script tự gỡ dịch vụ cũ; chỉ cần thêm hai biến Telegram vào `.env` sẵn có.
 
 ## 9. Xem log
 
@@ -99,12 +101,18 @@ Log không chứa token (đã che). Tin từ chat lạ chỉ để lại một d
 
 ## 10. Cập nhật mã
 
-```bash
-cd ~/crypto-trading-bot
-git pull
-sudo systemctl restart xm-bot
-journalctl -u xm-bot -n 20
-```
+- Khi Phase 2 đã gộp vào `main` và bạn bật tự động deploy (`deploy/README.md`): mỗi lần đẩy lên `main`, GitHub Actions tự
+  cập nhật và khởi động lại bot.
+- Trong lúc còn dùng nhánh `phase2` (trải nghiệm trước khi gộp), cập nhật tay:
+  ```bash
+  cd ~/crypto-trading-bot
+  git pull
+  bash deploy/install.sh
+  journalctl -u xm-bot -n 20
+  ```
+  Lưu ý: workflow deploy tự động đồng bộ theo `main` (`git reset --hard origin/main`); nếu nó chạy khi máy đang ở `phase2`,
+  máy sẽ quay về `main` (chưa có bot Telegram). Tạm tắt workflow hoặc chưa đặt secret cho tới khi gộp.
+
 Trạng thái bot (offset, các cảnh báo đã gửi) nằm ở `data/telegram_state.json`, không mất khi cập nhật. Danh mục lệnh nằm ở `data/portfolio.json`.
 
 ## Lệnh trong Telegram
