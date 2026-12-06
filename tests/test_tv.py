@@ -212,7 +212,7 @@ def test_cli_text(monkeypatch):
     assert code == 0 and "Kết luận: TĂNG" in out and "real-time" in out and "Hỗ trợ: 3572.00" in out
 
 
-def test_only_tv_module_uses_network():
+def test_only_tv_and_history_modules_use_network():
     net = {"urllib", "http", "socket", "requests", "httpx", "aiohttp", "ssl"}
     for f in sorted((ROOT / "app").glob("*.py")):
         tree = ast.parse(f.read_text(encoding="utf-8"))
@@ -222,7 +222,7 @@ def test_only_tv_module_uses_network():
                 mods |= {a.name.split(".")[0] for a in n.names}
             elif isinstance(n, ast.ImportFrom) and n.module and n.level == 0:
                 mods.add(n.module.split(".")[0])
-        if f.name != "tv.py":
+        if f.name not in ("tv.py", "history.py"):
             assert not (mods & net), f"{f.name} dùng mạng: {mods & net}"
     assert "scanner.tradingview.com" in tv.SCAN_URL
 

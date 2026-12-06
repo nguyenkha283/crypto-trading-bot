@@ -16,3 +16,6 @@ data/*.sqlite
 # Log
 logs/
 *.log
+
+# Dữ liệu lịch sử đệm (US-09)
+data/

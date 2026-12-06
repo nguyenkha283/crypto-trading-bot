@@ -86,6 +86,18 @@ def sl_offset(symbol, side, level, atr_h1, config: Optional[InstrumentsConfig] =
             "offset": off, "sl": sl, "sl_mt5": mt5_num(sl, inst.digits), "digits": inst.digits}
 
 
+def rr_parts(entry, sl, tp, spread):
+    """(tử, mẫu) của R:R sau spread: (|tp - vào| - spread, |vào - sl| + spread). R:R = tử / mẫu.
+    Dùng chung cho plan và backtest (US-09) để công thức chỉ nằm một chỗ."""
+    return abs(tp - entry) - spread, abs(entry - sl) + spread
+
+
+def rr_ok(entry, sl, tp, spread) -> bool:
+    """R:R >= MIN_RR (so sánh giá trị chính xác, không chia)."""
+    num, den = rr_parts(entry, sl, tp, spread)
+    return num >= MIN_RR * den
+
+
 def _refuse(code, msg, warnings=(), risk=None) -> PlanResult:
     return PlanResult(False, code, msg, list(warnings), None, risk)
 
@@ -170,11 +182,10 @@ def _plan(symbol, side, entry, sl, tp, tv_price, xm_price, equity, peak, open_ri
         order_type = "SELL LIMIT" if gap > 0 else "SELL STOP"
 
     # 6. R:R (so sánh bằng giá trị chính xác)
-    num = abs(tp - entry) - spread
-    den = abs(entry - sl) + spread
+    num, den = rr_parts(entry, sl, tp, spread)
     rr = num / den
     rr_disp = vn(floor_dp(rr, 2), 2)
-    if num < MIN_RR * den:
+    if not rr_ok(entry, sl, tp, spread):
         r = _refuse(codes.RR_TOO_LOW, f"R:R {rr_disp} thấp hơn 1,5: không đưa kế hoạch.", warnings)
         r.extra = {"rr": rr, "rr_display": rr_disp}
         return r

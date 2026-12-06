@@ -17,9 +17,10 @@ BAD_INPUT = "BAD_INPUT"
 CONFIG_ERROR = "CONFIG_ERROR"
 NO_DATA = "NO_DATA"            # nguồn dữ liệu lỗi/thiếu: không đưa số nào
 DATA_DELAYED = "DATA_DELAYED"  # cảnh báo: dữ liệu TradingView không phải thời gian thực
+FEW_TRADES = "FEW_TRADES"      # cảnh báo: backtest dưới 30 lệnh, số liệu chưa đủ tin
 
 ALL_CODES = (
     BREACHED, BUDGET_EXHAUSTED, LOT_BELOW_MIN, MARGIN_LIMITED, UNSUPPORTED_SYMBOL,
     BAD_LEVELS, RR_TOO_LOW, PRICE_DEVIATION, BUFFER_LOW, PEAK_RAISED, BAD_INPUT, CONFIG_ERROR,
-    NO_DATA, DATA_DELAYED,
+    NO_DATA, DATA_DELAYED, FEW_TRADES,
 )
