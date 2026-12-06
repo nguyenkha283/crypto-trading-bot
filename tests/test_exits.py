@@ -357,3 +357,18 @@ def test_risk_buffer_stats_matches_calc_lot():
     r = calc_lot("GOLD", 900, 1000, 2650, 2640)
     peak, buf, pct = buffer_stats(900, 1000)
     assert (r.peak, r.buffer, r.buffer_pct) == (peak, buf, pct)
+
+
+def test_profit_lock_skipped_note_when_no_original_sl():
+    p = pos(sl="95", hist=[{"utc": "x", "from": None, "to": "95"}])
+    a = get(ev(p, tvd(120)), codes.PROFIT_LOCK)
+    assert a.action == exits.SKIPPED and "không có SL" in a.reason
+
+
+def test_cli_advice_symbol_missing_from_config(env, monkeypatch, capsys):
+    pf.open_position("GOLD", "buy", "0.01", "2650", "2640", "2670")
+    data = json.loads(env.read_text(encoding="utf-8"))
+    data["positions"][0]["symbol"] = "XYZ"
+    monkeypatch.setattr(pf, "load", lambda *a, **k: data)
+    code, out = run(["pos-advice", "--json"], capsys)
+    assert code == 1 and json.loads(out)["reason_code"] == "CONFIG_ERROR"

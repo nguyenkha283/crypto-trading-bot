@@ -118,3 +118,19 @@ def test_gate_requires_oos_n_delta_se_and_enough_triggers():
     p = P(608, -0.11, -0.109, 0.003, 0.0015, 5)               # qua cổng gốc nhưng quy tắc chỉ ra tay 5 lần
     assert xb.passes_delta(p) and not xb.passes(p)
     assert not xb.passes(P(0, None, None, None, None, 0))
+
+
+def test_shipped_config_proven_only_if_backtest_passes():
+    from app import exits
+    cfg = exits.load()
+    stub = {"TREND_REVERSED": xb.Part(608, -0.11, -0.109, 0.003, 0.0015, 5),
+            "PROFIT_LOCK": xb.Part(608, -0.11, -0.12, -0.008, 0.02, 83)}  # kết quả backtest ghi trong báo cáo US-17
+    for rule, status in cfg.edge_status.items():
+        if status == "proven_oos":
+            assert rule in stub and xb.passes(stub[rule]), rule
+
+
+def test_profit_lock_threshold_comes_from_config():
+    bars = [bar(0, 1.1000, 1.1015, 1.1000, 1.1012), bar(1, 1.1012, 1.1013, 1.0999, 1.1005), bar(2, 1.1005, 1.1040, 1.1004, 1.1035)]
+    assert xb.walk_trade(fake_pre(bars), buy_trade(T0), False, True, st.DEFAULT, D("2"))[1] == "tp"
+    assert xb.walk_trade(fake_pre(bars), buy_trade(T0), False, True, st.DEFAULT)[1] == "be"

@@ -238,6 +238,9 @@ def evaluate(position: dict, tv_data: Optional[dict], news: Optional[Sequence[di
 
     # PROFIT_LOCK: lãi >= profit_lock_r x R, SL gốc cố định; chỉ khi SL hiện tại còn ở phía lỗ của giá vào
     sl0 = _original_sl(position)
+    if sl is not None and sl0 is None:  # lệnh ban đầu không có SL: không có R để so
+        skipped.append(Advice(codes.PROFIT_LOCK, SKIPPED,
+                              "Lệnh ban đầu không có SL (không có R gốc): bỏ qua PROFIT_LOCK.", {}, es[codes.PROFIT_LOCK]))
     if sl0 is not None and sl is not None and sgn * (entry - sl0) > 0:
         r_dist = abs(entry - sl0)
         mult = profit / r_dist

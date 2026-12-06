@@ -21,18 +21,19 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Callable, Dict, List, Optional, Sequence
 
-from . import backtest as bt, plan as plan_mod, strategy as strategy_mod, tv, walkforward as wf
+from . import backtest as bt, exits, plan as plan_mod, strategy as strategy_mod, tv, walkforward as wf
 from .instruments import InstrumentsConfig, load_config
 
 D = Decimal
 VARIANTS = (("TREND_REVERSED", True, False), ("PROFIT_LOCK", False, True), ("TREND_REVERSED+PROFIT_LOCK", True, True))
-PROFIT_LOCK_R = D(1)
 MIN_OOS_TRADES = wf.MIN_OOS_TRADES
 
 
-def walk_trade(pre: bt.Prepared, tr: bt.Trade, trend: bool, lock: bool, strat: strategy_mod.Strategy):
+def walk_trade(pre: bt.Prepared, tr: bt.Trade, trend: bool, lock: bool, strat: strategy_mod.Strategy,
+               lock_r: Optional[Decimal] = None):
     """Đi lại một lệnh với quy tắc thoát. Trả (R, outcome); outcome thêm "trend" (thoát TREND_REVERSED), "be" (SL hòa vốn chạm)."""
     inst, h1 = pre.inst, pre.h1
+    lock_r = exits.load().profit_lock_r if lock_r is None else lock_r  # ngưỡng PROFIT_LOCK từ config/exit_rules.yaml
     sgn = 1 if tr.side == "buy" else -1
     num, den = plan_mod.rr_parts(tr.entry, tr.sl, tr.tp, inst.spread_ref)
     r_dist = abs(tr.entry - tr.sl)
@@ -63,7 +64,7 @@ def walk_trade(pre: bt.Prepared, tr: bt.Trade, trend: bool, lock: bool, strat: s
                     and tv.bias_from_score(repr(pre.r4[j4].all), th) == against \
                     and tv.bias_from_score(repr(pre.r1[k].all), th) == against:
                 return (sgn * (px - tr.entry) - inst.spread_ref) / den, "trend"
-        if lock and not moved and sgn * (b.c - entry) >= float(PROFIT_LOCK_R * r_dist):
+        if lock and not moved and sgn * (b.c - entry) >= float(lock_r * r_dist):
             sl, moved = entry, True
     raise bt.BacktestError("hết dữ liệu giữa chừng (lệnh gốc đã xong nên không được xảy ra)")
 
@@ -107,6 +108,7 @@ def passes(p: Part) -> bool:
 def run(symbols: Sequence[str], loader: Callable, *, config: Optional[InstrumentsConfig] = None) -> dict:
     cfg = config or load_config()
     strat = strategy_mod.DEFAULT
+    lock_r = exits.load().profit_lock_r
     preps, spans = {}, []
     for s in symbols:
         inst = cfg.instruments[s]
@@ -127,11 +129,11 @@ def run(symbols: Sequence[str], loader: Callable, *, config: Optional[Instrument
             else:
                 straddle += 1
                 continue
-            r0, o0 = walk_trade(pre, tr, False, False, strat)  # tự kiểm: đi lại không quy tắc phải ra đúng R gốc
+            r0, o0 = walk_trade(pre, tr, False, False, strat, lock_r)  # tự kiểm: đi lại không quy tắc phải ra đúng R gốc
             if r0 != tr.r or o0 != tr.outcome:
                 base_check += 1
             for name, trend, lock in VARIANTS:
-                r, o = walk_trade(pre, tr, trend, lock, strat)
+                r, o = walk_trade(pre, tr, trend, lock, strat, lock_r)
                 a = acc[name][part]
                 a[0].append(float(tr.r))
                 a[1].append(float(r))

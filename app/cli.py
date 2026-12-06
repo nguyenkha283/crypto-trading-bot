@@ -638,6 +638,9 @@ def _run_advice(a) -> int:
         return _fail(e.code, e.message, js, key, 1 if e.code in (codes.BAD_INPUT, codes.CONFIG_ERROR) else 2)
     except (InstrumentConfigError, OSError) as e:
         return _fail(codes.CONFIG_ERROR, f"Lỗi cấu hình: {e}", js, key)
+    missing = sorted({q["symbol"] for q in opens} - set(cfg.instruments))
+    if missing:
+        return _fail(codes.CONFIG_ERROR, f"Lỗi cấu hình: mã {missing} trong danh mục không có trong config/instruments.yaml.", js, key)
     warns = []
     tvs, news_rows, cal = {}, {}, None
     for sym in dict.fromkeys(q["symbol"] for q in opens):  # mỗi mã một lần gọi tv / lịch
