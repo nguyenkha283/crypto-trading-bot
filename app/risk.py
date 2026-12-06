@@ -87,6 +87,11 @@ def _calc(symbol, equity, peak, entry, sl, open_risk, free_margin, risk_pct,
         res.reason_code = codes.UNSUPPORTED_SYMBOL
         res.message = f"Mã {sym} {why}, chưa hỗ trợ tính lot."
         return res
+    if not inst.spec_verified:  # chưa có Spec thật: không bao giờ dùng contract size đoán
+        res.reason_code = codes.SPEC_UNVERIFIED
+        res.message = (f"Mã {sym} chưa có Specification thật (spec_verified: false): "
+                       "chụp Specification mã này trên app XM để mở tính lot.")
+        return res
     res.lot_step, res.digits = inst.lot_step, inst.digits
 
     try:

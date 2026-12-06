@@ -13,14 +13,15 @@ import urllib.request
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Dict, List, Optional, Sequence
 
 from . import analysis, codes, econ_calendar, session, strategy as strategy_mod
 from .fmt import mt5_num
 from .instruments import Instrument
 
 SCAN_URL = "https://scanner.tradingview.com/{screener}/scan"
-SCREENERS = {"TVC": "cfd", "FX_IDC": "forex"}
+# tv_exchange -> screener của máy quét (kiểm bằng gọi thật, xem claude/reports/US-01-code.md)
+SCREENERS = {"TVC": "cfd", "FX_IDC": "forex", "OANDA": "cfd", "FX": "cfd", "BITSTAMP": "crypto"}
 TIMEOUT_S = 10
 TFS = (("h4", "240"), ("h1", "60"), ("m15", "15"))
 PIVOT_KEYS = ("s3", "s2", "s1", "pivot", "r1", "r2", "r3")
@@ -28,6 +29,7 @@ _PIVOT_COLS = ("S3", "S2", "S1", "Middle", "R1", "R2", "R3")
 PIVOT_RES = "15"  # pivot Classic gần giá; hậu tố |60 cho pivot quá xa để lọc 2 x ATR H1
 BIAS_THRESHOLD = Decimal("0.1")  # ngưỡng NEUTRAL của TradingView cho Recommend.All
 REALTIME_MODE = "streaming"
+STALE_BAR = timedelta(days=4)  # nến ngày của máy quét cũ hơn thế thì dữ liệu coi là không mới
 
 COLUMNS: List[str] = (
     ["close", "ATR|60"]
@@ -102,34 +104,78 @@ def _pos(v) -> Optional[Decimal]:
     return d if d is not None and 0 < d <= MAX_ABS else None
 
 
-def scan(inst: Instrument, fetch: Optional[Fetcher] = None) -> Dict[str, object]:
-    """Gọi máy quét, trả dict cột → giá trị thô. Lỗi mạng/HTTP/JSON/không có mã → NoData."""
+def _row_cols(ticker: str, rows) -> Dict[str, object]:
+    """Tìm đúng dòng của `ticker` (theo trường s, không theo thứ tự) và ghép với COLUMNS."""
+    if not isinstance(rows, list) or not rows:
+        raise NoData(f"TradingView không có dữ liệu cho {ticker}")
+    for row in rows:
+        if isinstance(row, dict) and row.get("s") == ticker:
+            vals = row.get("d")
+            if not isinstance(vals, list) or len(vals) != len(COLUMNS):
+                raise NoData(f"phản hồi TradingView không đúng dạng cho {ticker}")
+            return dict(zip(COLUMNS, vals))
+    raise NoData(f"TradingView không có dữ liệu cho {ticker}")
+
+
+def _screener(inst: Instrument) -> str:
     screener = SCREENERS.get(inst.tv_exchange)
     if screener is None:
         raise UnsupportedExchange(f"tv_exchange {inst.tv_exchange!r} của {inst.symbol} chưa hỗ trợ (cần một trong {sorted(SCREENERS)})")
-    ticker = f"{inst.tv_exchange}:{inst.tv_symbol}"
-    body = json.dumps({"symbols": {"tickers": [ticker]}, "columns": COLUMNS}).encode()
+    return screener
+
+
+def _post_scan(screener: str, tickers: List[str], fetch: Optional[Fetcher]):
+    body = json.dumps({"symbols": {"tickers": tickers}, "columns": COLUMNS}).encode()
     try:
         raw = (fetch or _http_post)(SCAN_URL.format(screener=screener), body)
         j = json.loads(raw)
     except (urllib.error.URLError, http.client.HTTPException, OSError, TimeoutError, ValueError) as e:
         raise NoData(f"không lấy được dữ liệu TradingView ({type(e).__name__})") from e
-    rows = j.get("data") if isinstance(j, dict) else None
-    if not isinstance(rows, list) or not rows:
-        raise NoData(f"TradingView không có dữ liệu cho {ticker}")
-    row = rows[0]
-    vals = row.get("d") if isinstance(row, dict) else None
-    if not isinstance(vals, list) or len(vals) != len(COLUMNS) or row.get("s") != ticker:
-        raise NoData(f"phản hồi TradingView không đúng dạng cho {ticker}")
-    return dict(zip(COLUMNS, vals))
+    return j.get("data") if isinstance(j, dict) else None
+
+
+def scan(inst: Instrument, fetch: Optional[Fetcher] = None) -> Dict[str, object]:
+    """Gọi máy quét, trả dict cột → giá trị thô. Lỗi mạng/HTTP/JSON/không có mã → NoData."""
+    screener = _screener(inst)
+    ticker = f"{inst.tv_exchange}:{inst.tv_symbol}"
+    return _row_cols(ticker, _post_scan(screener, [ticker], fetch))
+
+
+def scan_many(insts: Sequence[Instrument], fetch: Optional[Fetcher] = None) -> Dict[str, object]:
+    """Một yêu cầu cho mỗi screener (nhóm theo screener, US-01). Trả {mã XM: dict cột | NoData}:
+    lỗi của một nhóm/một mã không làm hỏng mã khác. Không ném NoData; tv_exchange lạ -> UnsupportedExchange trong giá trị."""
+    out: Dict[str, object] = {}
+    groups: Dict[str, List[Instrument]] = {}
+    for inst in insts:
+        try:
+            groups.setdefault(_screener(inst), []).append(inst)
+        except UnsupportedExchange as e:
+            out[inst.symbol] = e
+    for screener, members in groups.items():
+        tickers = [f"{i.tv_exchange}:{i.tv_symbol}" for i in members]
+        try:
+            rows = _post_scan(screener, tickers, fetch)
+        except NoData as e:
+            for i in members:
+                out[i.symbol] = e
+            continue
+        for i, tk in zip(members, tickers):
+            try:
+                out[i.symbol] = _row_cols(tk, rows)
+            except NoData as e:
+                out[i.symbol] = e
+    return out
 
 
 def analyze(inst: Instrument, now: Optional[datetime] = None, fetch: Optional[Fetcher] = None,
-            holiday_check: bool = False, calendar_fetch=None, strategy=None) -> TvResult:
+            holiday_check: bool = False, calendar_fetch=None, prefetched=None, strategy=None) -> TvResult:
+    """`prefetched`: kết quả của scan_many cho mã này (dict cột hoặc NoData) thay cho gọi máy quét riêng."""
     strat = strategy or strategy_mod.load()
     now = (now or _now()).astimezone(timezone.utc)
     try:
-        cols = scan(inst, fetch)
+        if isinstance(prefetched, NoData):
+            raise prefetched
+        cols = prefetched if isinstance(prefetched, dict) else scan(inst, fetch)
     except NoData as e:
         return TvResult(False, codes.NO_DATA, f"Không có dữ liệu: {e}. Không đưa mức giá.")
 
@@ -168,9 +214,19 @@ def analyze(inst: Instrument, now: Optional[datetime] = None, fetch: Optional[Fe
     sup, res = analysis.filter_levels(price_q, [v for v in pivots.values() if v is not None], atr_q)
 
     mode = cols["update_mode"] if isinstance(cols["update_mode"], str) else None
-    market = session.market_status(inst.symbol, now)
-    # thị trường đóng thì máy quét vẫn có thể báo "streaming": giá chỉ là giá đóng cửa gần nhất
-    realtime = mode == REALTIME_MODE and market == session.OPEN
+    market = session.market_status(inst.symbol, now, inst.session)
+    # `time` của máy quét = giờ MỞ nến ngày hiện tại (không phải giờ tick cuối): chỉ để tham khảo và chặn dữ liệu cũ
+    t, bar_time, bar_dt = _num(cols["time"]), None, None
+    if t is not None and t > 0:
+        try:
+            bar_dt = datetime.fromtimestamp(int(t), timezone.utc)
+            bar_time = bar_dt.isoformat()
+        except (OverflowError, OSError, ValueError):
+            bar_dt = bar_time = None
+    stale = bar_dt is not None and now - bar_dt > STALE_BAR
+    # thị trường đóng thì máy quét vẫn có thể báo "streaming": giá chỉ là giá đóng cửa gần nhất;
+    # nến ngày cũ hơn 4 ngày = nguồn đóng băng (vd. chỉ số tiền mặt ngoài giờ), không coi là thời gian thực
+    realtime = mode == REALTIME_MODE and market == session.OPEN and not stale
     warnings = [] if realtime else [codes.DATA_DELAYED]
     holiday = False
     if holiday_check:
@@ -180,13 +236,6 @@ def analyze(inst: Instrument, now: Optional[datetime] = None, fetch: Optional[Fe
             holiday = False
     if holiday:  # chỉ cảnh báo thanh khoản; `realtime` chỉ nói về độ mới dữ liệu (quyết định 06/12)
         warnings.append(codes.HOLIDAY)
-    # `time` của máy quét = giờ MỞ nến ngày hiện tại (không phải giờ tick cuối): chỉ để tham khảo
-    t, bar_time = _num(cols["time"]), None
-    if t is not None and t > 0:
-        try:
-            bar_time = datetime.fromtimestamp(int(t), timezone.utc).isoformat()
-        except (OverflowError, OSError, ValueError):
-            bar_time = None
     rsi = {}
     for k, tf in TFS:
         r = _num(cols[f"RSI|{tf}"])
@@ -209,7 +258,7 @@ def analyze(inst: Instrument, now: Optional[datetime] = None, fetch: Optional[Fe
     if market != session.OPEN:
         msg = "Thị trường đang đóng: giá là giá đóng cửa gần nhất, không phân tích như giá trực tiếp. " + msg
     elif not realtime:
-        msg += f" Dữ liệu không phải thời gian thực (update_mode={mode!r})."
+        msg += f" Dữ liệu không phải thời gian thực (update_mode={mode!r}{', nến cũ hơn 4 ngày' if stale else ''})."
     if holiday:
         msg += " Hôm nay là ngày lễ của một đồng tiền của mã (HOLIDAY): thanh khoản mỏng, giá dễ giật."
     if not sup and not res:

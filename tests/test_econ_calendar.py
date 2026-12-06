@@ -14,7 +14,12 @@ import pytest
 import yaml
 
 from app import cli, codes, econ_calendar as ec, instruments, plan as P, tv
-from tests.test_tv import fake as tv_fake
+from tests.test_tv import fake as _tv_fake
+
+
+def tv_fake(**kw):
+    # nến ngày của máy quét phải mới (dưới 4 ngày) so với HOLIDAY_DAY, nếu không realtime=false (US-01)
+    return _tv_fake(row={"time": 1796688000}, **kw)
 
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURE = (ROOT / "tests" / "fixtures" / "ff_calendar_sample.json").read_bytes()

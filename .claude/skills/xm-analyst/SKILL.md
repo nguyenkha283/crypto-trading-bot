@@ -1,6 +1,6 @@
 ---
 name: xm-analyst
-description: Phân tích đa khung (H4/H1/M15) một mã XM như GOLD, EURUSD, USDJPY bằng dữ liệu TradingView (lệnh `tv`) và quy tắc viết sẵn trong uv run python -m app.cli. Dùng khi người dùng hỏi "phân tích GOLD", "nhận định EURUSD", "xem USDJPY", "kế hoạch lệnh", "kế hoạch GOLD", "lot", "vào lệnh", "tính lot". Chỉ gợi ý, không đặt lệnh.
+description: Phân tích đa khung (H4/H1/M15) một mã XM như GOLD, EURUSD, USDJPY bằng dữ liệu TradingView (lệnh `tv`) và quy tắc viết sẵn trong uv run python -m app.cli. Dùng khi người dùng hỏi "phân tích GOLD", "nhận định EURUSD", "xem USDJPY", "kế hoạch lệnh", "kế hoạch GOLD", "lot", "vào lệnh", "tính lot", "khuyến nghị hôm nay", "quét thị trường". Chỉ gợi ý, không đặt lệnh.
 ---
 
 # xm-analyst: phân tích đa khung một mã
@@ -134,6 +134,38 @@ Gợi ý — bạn tự quyết định và tự đặt lệnh trên trang thi.
 `tv` trả `NO_DATA` (mạng lỗi, TradingView không có mã, thiếu giá/ATR/xu hướng), kết quả **delayed**
 (`DATA_DELAYED`), hoặc thị trường đóng: nói rõ chuyện đó, **không đưa mức giá nào**, không đoán,
 không dùng số nhớ từ trước, không thử nguồn khác để "cứu". Chỉ ghi mục "Lý do" những gì `tv` đã trả.
+
+## Khuyến nghị hôm nay (khi người dùng hỏi "khuyến nghị hôm nay", "hôm nay mua/bán gì", "quét thị trường")
+
+Chạy một lệnh, không phân tích từng mã bằng tay:
+
+```
+uv run python -m app.cli scan --json
+```
+
+(`--symbols GOLD,EURUSD` để quét một vài mã; `--top N` đổi số mục in ra, mặc định 5.) Đọc `ok`/`reason_code` trước:
+`NO_DATA` (máy quét không trả mã nào) thì nói "không có dữ liệu", không đưa khuyến nghị. `ok` true thì lấy `scan.candidates` (đã xếp hạng,
+đúng thứ tự CLI trả, **không tự xếp lại**). Khóa xếp hạng nằm ở `scan.rank_key` (R:R, rồi độ mạnh H4+H1, rồi không có tin High trong 4 giờ).
+`warnings` có `NEWS_UNKNOWN` (`scan.calendar_ok` false): ghi "không kiểm được lịch tin".
+
+Mỗi ứng viên in đúng khuôn, số gõ lại **nguyên văn** từ JSON (`entry_mt5`, `sl_mt5`, `tp_mt5`, `rr_display`, `atr_h1`):
+
+```
+<n>. <symbol> — MUA | BÁN (<side> buy = MUA, sell = BÁN)
+   Vào: <entry_mt5> · SL: <sl_mt5> · TP: <tp_mt5> · R:R <rr_display> (thêm "ước lượng" khi `rr_estimated` true)
+   Lý do: <các chuỗi trong reasons>
+   Backtest h4h1: kỳ vọng <backtest.expectancy_r> R, <backtest.trades> lệnh   |   chưa có (backtest null: nói "chưa chạy backtest")
+   Tin sắp ra: <news_next_high: title (currency) time_vn giờ VN>   |   không có tin High trong 24 giờ tới (CHỈ khi `scan.calendar_ok` true)   |   không kiểm được lịch tin (khi `scan.calendar_ok` false hoặc `warnings` có `NEWS_UNKNOWN`: không bao giờ ghi "không có tin")
+   Nhãn: <chưa chứng minh có lợi thế> <cần Spec để tính lot>
+```
+
+Nhãn "chưa chứng minh có lợi thế": ghi khi `edge_status` khác `proven_oos`, hoặc `backtest` null, hoặc `backtest.expectancy_r` <= 0, hoặc
+`backtest.trades` < 30. (Khi chưa có US-10, `edge_status` luôn là `unproven`, nên mọi mục đều có nhãn này.) Nhãn "cần Spec để tính lot": ghi khi
+`spec_verified` false, kèm `lot_note` (mã chéo thì ghi "mã chéo: chưa hỗ trợ tính lot"). Mã chưa có Spec: bảo người dùng chụp Specification mã đó
+trên app XM để mở tính lot. `scan` **không tính lot**: kết bằng gợi ý "muốn lot thì hỏi: kế hoạch <MÃ>, equity …, đỉnh …, giá XM …" (rồi làm theo mục "Kế hoạch lệnh").
+
+`scan.candidates` rỗng: nói rõ "không có ứng viên", nêu ngắn lý do phổ biến từ `scan.excluded` (`reason_code`: `MARKET_CLOSED`, `STAND_ASIDE`,
+`NEWS_BLACKOUT`, `RR_TOO_LOW`, `NO_DATA`, `DATA_DELAYED`); không tự gợi ý mã nào khác. Đừng bao giờ coi nhãn xếp hạng là bảo đảm có lãi.
 
 ## Khuôn trả lời (tiếng Việt, giờ VN GMT+7)
 

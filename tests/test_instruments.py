@@ -11,7 +11,13 @@ def test_default_yaml_header_and_symbols():
     assert cfg.account_type == "Standard"
     assert cfg.verified is True
     assert str(cfg.verified_on) == "2026-12-05"
-    assert set(cfg.instruments) == {"GOLD", "EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "EURGBP"}
+    mvp = {"GOLD", "EURUSD", "GBPUSD", "USDJPY", "AUDUSD"}
+    new = {"EURGBP", "USDCAD", "USDCHF", "NZDUSD", "EURJPY", "GBPJPY", "AUDJPY", "SILVER", "OIL", "US30", "GER40", "BTCUSD"}
+    assert set(cfg.instruments) == mvp | new
+    assert {s for s, i in cfg.instruments.items() if i.spec_verified} == mvp
+    for s in new - {"EURGBP"}:  # mã mới: Spec để null, không đoán
+        i = cfg.instruments[s]
+        assert (i.contract_size, i.lot_step, i.min_lot) == (None, None, None) and not i.spread_verified
 
 
 def test_fields_and_tv_mapping():
@@ -26,6 +32,8 @@ def test_fields_and_tv_mapping():
     for s in ("GBPUSD", "USDJPY", "AUDUSD"):
         assert i[s].spread_verified is False
     for s, inst in i.items():  # Spec thật 05/12: bước 0.001, tối thiểu 0.01 (EURGBP chưa đối chiếu)
+        if not inst.spec_verified and s != "EURGBP":
+            continue
         assert inst.lot_step == (Decimal("0.01") if s == "EURGBP" else Decimal("0.001"))
         assert inst.min_lot == Decimal("0.01")
     assert i["AUDUSD"].spread_ref >= Decimal("0.00023")  # không thấp hơn spread tối thiểu XM
@@ -48,4 +56,16 @@ def test_missing_field_names_symbol_and_field(tmp_path):
 def test_wrong_type_names_symbol_and_field(tmp_path):
     p = _write(tmp_path, lambda d: d["symbols"]["EURUSD"].update(spread_ref="abc"))
     with pytest.raises(InstrumentConfigError, match=r"EURUSD\.spread_ref"):
+        load_config(p)
+
+
+def test_spec_null_only_allowed_when_unverified(tmp_path):
+    p = _write(tmp_path, lambda d: d["symbols"]["GOLD"].update(contract_size=None))
+    with pytest.raises(InstrumentConfigError, match=r"GOLD\.contract_size"):
+        load_config(p)
+    p = _write(tmp_path, lambda d: d["symbols"]["USDCAD"].update(spec_verified=True))
+    with pytest.raises(InstrumentConfigError, match=r"USDCAD\.contract_size"):
+        load_config(p)
+    p = _write(tmp_path, lambda d: d["symbols"]["USDCAD"].pop("spec_verified"))
+    with pytest.raises(InstrumentConfigError, match=r"USDCAD\.spec_verified"):
         load_config(p)
