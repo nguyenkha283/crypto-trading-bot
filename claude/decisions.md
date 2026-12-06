@@ -4,6 +4,7 @@ Mới nhất ở trên. Mỗi dòng: ngày · quyết định · lý do.
 
 | Ngày | Quyết định | Lý do / ghi chú |
 |---|---|---|
+| 2026-12-06 | **US-14 merge** vào `phase2` (PR #7): review Opus ĐẠT, sửa 3 điểm nên sửa + 2 điểm nhỏ; pytest 268 passed (3.10, 3.12). Quyết định: **ngày lễ chỉ cảnh báo** (`HOLIDAY`, không đổi `realtime`, vẫn lập kế hoạch); "hôm nay" của ngày lễ so theo **ngày UTC**; tin gây chặn chỉ nêu từ `message`. Giới hạn: nguồn chỉ có tuần hiện tại, hạn hiệu lực sang tuần sau không thấy tin tuần sau; đệm hết hạn + lỗi mạng → báo không có dữ liệu (không dùng đệm cũ) | Review US-14 |
 | 2026-12-06 | **Autopilot Phase 2** (người dùng không tham gia tới khi có bản trải nghiệm): kế hoạch, thứ tự story (US-09 → US-10 có điều kiện → US-14 → US-01 → US-15 → US-16), danh sách mã và quy tắc `SPEC_UNVERIFIED` ở `claude/03-autopilot-phase2.md`. Làm trên nhánh `phase2`, `main` giữ MVP | Người dùng ủy quyền |
 | 2026-12-06 | **Phạm vi:** làm xong MVP theo hướng ban đầu trước (cổng spread → 3.1 → 3.2 → thi vòng 1). Yêu cầu mới (nhiều mã, khuyến nghị như broker, tin tức, xác suất từ lịch sử) chuyển sang **Phase 2**, ghi ở cuối `claude/01-lo-trinh-mvp.md` (story A–E) | Người dùng chốt |
 | 2026-12-05 | **US-02b merge** (PR #6, squash fd95ae3): review Opus vòng 1 KHÔNG ĐẠT (lỗi http.client lọt, số ngoài khoảng gây crash, `--now` giả được real-time, test có thể lọt mạng), vòng 2 ĐẠT; pytest 206 passed trên 3.10 và 3.12 | Việc 4 trước 3.1 (ATR) xong: máy quét trả ATR H1 cho cả 5 mã |

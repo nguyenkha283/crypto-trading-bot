@@ -8,7 +8,7 @@ import datetime
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Dict, Optional, Tuple
 
 import yaml
 
@@ -32,6 +32,7 @@ class Instrument:
     spread_verified: bool
     tv_symbol: str
     tv_exchange: str
+    currencies: Tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -57,11 +58,19 @@ def _str(sym: str, field: str, v) -> str:
     return v
 
 
+def _currencies(sym: str, v) -> Tuple[str, ...]:
+    ok = (isinstance(v, list) and v and all(isinstance(c, str) and len(c) == 3 and c.isalpha() and c.isupper()
+                                            for c in v) and len(set(v)) == len(v))
+    if not ok:
+        raise InstrumentConfigError(f"{sym}.currencies: cần là danh sách mã tiền 3 chữ HOA không trùng, nhận {v!r}")
+    return tuple(v)
+
+
 def _parse_instrument(sym: str, raw) -> Instrument:
     if not isinstance(raw, dict):
         raise InstrumentConfigError(f"{sym}: mục mã phải là một bảng trường")
     for f in ("quote_type", "contract_size", "lot_step", "min_lot", "digits",
-              "spread_ref", "spread_verified", "tv_symbol", "tv_exchange"):
+              "spread_ref", "spread_verified", "tv_symbol", "tv_exchange", "currencies"):
         if f not in raw:
             raise InstrumentConfigError(f"{sym}.{f}: thiếu trường")
     qt = _str(sym, "quote_type", raw["quote_type"])
@@ -84,6 +93,7 @@ def _parse_instrument(sym: str, raw) -> Instrument:
         spread_verified=sv,
         tv_symbol=_str(sym, "tv_symbol", raw["tv_symbol"]),
         tv_exchange=_str(sym, "tv_exchange", raw["tv_exchange"]),
+        currencies=_currencies(sym, raw["currencies"]),
     )
 
 

@@ -15,6 +15,7 @@ symbols:
     spread_verified: true
     tv_symbol: GOLD
     tv_exchange: TVC
+    currencies: [USD]
   EURUSD:
     quote_type: XXXUSD
     contract_size: 100000
@@ -25,6 +26,7 @@ symbols:
     spread_verified: true
     tv_symbol: EURUSD
     tv_exchange: FX_IDC
+    currencies: [EUR, USD]
   GBPUSD:
     quote_type: XXXUSD
     contract_size: 100000
@@ -35,6 +37,7 @@ symbols:
     spread_verified: false
     tv_symbol: GBPUSD
     tv_exchange: FX_IDC
+    currencies: [GBP, USD]
   USDJPY:
     quote_type: USDXXX
     contract_size: 100000
@@ -45,6 +48,7 @@ symbols:
     spread_verified: false
     tv_symbol: USDJPY
     tv_exchange: FX_IDC
+    currencies: [USD, JPY]
   AUDUSD:
     quote_type: XXXUSD
     contract_size: 100000
@@ -55,6 +59,7 @@ symbols:
     spread_verified: false
     tv_symbol: AUDUSD
     tv_exchange: FX_IDC
+    currencies: [AUD, USD]
   EURGBP:
     quote_type: CROSS     # loại chéo: chưa hỗ trợ, dùng để test UNSUPPORTED_SYMBOL
     contract_size: 100000
@@ -65,3 +70,4 @@ symbols:
     spread_verified: false
     tv_symbol: EURGBP
     tv_exchange: FX_IDC
+    currencies: [EUR, GBP]
