@@ -34,7 +34,7 @@ def test_main():
     assert p["expires_vn"] == "03:40 29/11" and p["expires_server"] == "22:40 28/11"
     assert p["shifted"] is False and p["dev_spreads"] == 0.727 and p["deviation"] == 0.4
     assert p["risk"]["lot"] == 0.044 and p["risk"]["buffer"] == 192
-    assert j["disclaimer"] and j["warnings"] == []
+    assert j["disclaimer"] and j["warnings"] == ["HISTORY_UNAVAILABLE"]  # đệm rỗng khi test (conftest)
 
 
 def test_matches_risk_cli():

@@ -14,6 +14,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import os
 from pathlib import Path
 from typing import Callable, List, Optional
 
@@ -23,7 +24,8 @@ YAHOO_URL = "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?interval
 TIMEOUT_S = 20
 INTERVAL_SECONDS = {"15m": 900, "1h": 3600, "1d": 86400}
 DEFAULT_RANGE = {"15m": "60d", "1h": "730d", "1d": "5y"}
-CACHE_DIR = Path(__file__).resolve().parent.parent / "data" / "cache"
+# XMBOT_CACHE_DIR: đổi thư mục đệm (test chạy subprocess dùng để không đọc data/cache thật)
+CACHE_DIR = Path(os.environ.get("XMBOT_CACHE_DIR") or Path(__file__).resolve().parent.parent / "data" / "cache")
 CACHE_MAX_AGE_S = 6 * 3600
 
 Fetcher = Callable[[str], bytes]

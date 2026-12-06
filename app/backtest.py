@@ -24,6 +24,7 @@ import json
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from decimal import Decimal
+import os
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
@@ -37,7 +38,8 @@ MIN_DAY_BARS = 8
 FEW_TRADES_N = 30
 INITIAL_EQUITY = D(1000)
 MODES = ("full", "h4h1")
-CACHE_DIR = Path(__file__).resolve().parent.parent / "data" / "cache"
+# XMBOT_CACHE_DIR: đổi thư mục đệm (test chạy subprocess dùng để không đọc data/cache thật)
+CACHE_DIR = Path(os.environ.get("XMBOT_CACHE_DIR") or Path(__file__).resolve().parent.parent / "data" / "cache")
 CACHE_MODE = "h4h1"  # chỉ kết quả h4h1 toàn khoảng được ghi/đọc làm đệm cho `scan` (US-01)
 
 
