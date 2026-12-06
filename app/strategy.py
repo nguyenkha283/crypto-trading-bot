@@ -99,6 +99,11 @@ def from_dict(d: Any) -> Strategy:
         if not isinstance(syms, (list, tuple)) or not syms or not all(isinstance(s, str) and s.strip() for s in syms):
             raise StrategyError("strategy.yaml: symbols_enabled phải là null hoặc danh sách mã không rỗng")
         syms = tuple(s.strip().upper() for s in syms)
+        from .instruments import load_config  # trì hoãn import: chỉ cần khi có symbols_enabled
+        known = load_config().instruments
+        bad = [x for x in syms if x not in known]
+        if bad:
+            raise StrategyError(f"strategy.yaml: symbols_enabled có mã không có trong config/instruments.yaml: {bad}")
     return Strategy(
         name=name.strip(), edge_status=edge,
         bias_threshold=_num(d, "bias_threshold", D(0), D(1), True, DEFAULT.bias_threshold),

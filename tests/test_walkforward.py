@@ -143,9 +143,10 @@ def test_apply_writes_loadable_yaml(monkeypatch, tmp_path):
     res = run_with(monkeypatch, [a])
     p = tmp_path / "strategy.yaml"
     got = wf.apply(res, path=p)
-    assert got == v
+    assert v.edge_status == "unproven" and all(g.edge_status == "unproven" for g in wf.build_grid())
+    assert got.edge_status == "proven_oos" and got.require_m15 is False  # h4h1 đã kiểm không có M15
     loaded = st.load(p)
-    assert loaded == v and loaded.edge_status == "proven_oos"
+    assert loaded == got
     assert "walk-forward" in p.read_text(encoding="utf-8") and "+0.3000" in p.read_text(encoding="utf-8")
 
 

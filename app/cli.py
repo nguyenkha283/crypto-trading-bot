@@ -238,8 +238,8 @@ def _emit(j: dict, text: str, want_json: bool) -> None:
 
 def _strategy_line(strat) -> str:
     """Dòng nhãn quy tắc ở cuối bản chữ của tv/plan: chưa chứng minh thì nói thẳng."""
-    note = ("chưa chứng minh có lợi thế (backtest US-09/US-10 chưa cho kỳ vọng dương ngoài mẫu)"
-            if strat.edge_status == "unproven" else "đã qua walk-forward ngoài mẫu")
+    note = ("chưa chứng minh có lợi thế (backtest US-09: kỳ vọng ròng âm; walk-forward US-10: không biến thể nào qua cổng ngoài mẫu)"
+            if strat.edge_status == "unproven" else "đã qua walk-forward ngoài mẫu; thống kê quá khứ, không phải bảo đảm")
     return f"\nQuy tắc: {strat.name} · edge_status: {strat.edge_status} — {note}."
 
 
@@ -491,7 +491,7 @@ def _run_walkforward(a) -> int:
     if js:
         print(json.dumps(_envelope(key, True, codes.OK, msg, [], res), ensure_ascii=False, indent=2))
         return 0
-    f = lambda s: "-" if s["expectancy_r"] is None else f"{s['n']:>4} {s['expectancy_r']:+.3f}±{s['se'] or 0:.3f}"
+    f = lambda s: "-" if s["expectancy_r"] is None else f"{s['n']:>4} {s['expectancy_r']:+.3f}" + (f"±{s['se']:.3f}" if s['se'] is not None else "")
     L = [f"Walk-forward {res['mode']} · {', '.join(res['symbols'])} · dữ liệu {res['data_from']} -> {res['data_to']} · chia tại {res['split_at']}",
          "id | trong mẫu (lệnh, R±SE) | ngoài mẫu (lệnh, R±SE)"]
     L += [f"{v['id']} | {f(v['in_sample'])} | {f(v['out_of_sample'])}" for v in res["variants"]]

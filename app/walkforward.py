@@ -1,7 +1,7 @@
 """Walk-forward cải tiến quy tắc (US-10). Thuần Python, không mạng (nến do người gọi đưa vào qua `loader`).
 
 Lưới biến thể CỐ ĐỊNH, 48 tổ hợp (xem `build_grid`), chế độ h4h1 (đủ dài), gộp các mã. Chia theo THỜI GIAN, không xáo trộn:
-mốc chia = 2/3 khoảng thời gian dữ liệu chung; lệnh vào trước mốc và đã đóng trước mốc thuộc phần CHỌN, lệnh vào từ mốc
+mốc chia = 2/3 khoảng thời gian của hợp các khoảng dữ liệu của các mã; lệnh vào trước mốc và đã đóng trước mốc thuộc phần CHỌN, lệnh vào từ mốc
 trở đi thuộc phần KIỂM (lệnh vắt qua mốc bị bỏ khỏi cả hai; số lệnh đó được báo). Phần chọn không dùng giá nào sau mốc.
 Chọn: biến thể có kỳ vọng ròng trong mẫu cao nhất với >= 100 lệnh trong mẫu.
 Chấp nhận chỉ khi NGOÀI mẫu: >= 30 lệnh và kỳ vọng ròng > 0 và kỳ vọng - 1 SE > 0 (SE = độ lệch chuẩn R từng lệnh / căn n).
@@ -9,6 +9,7 @@ Báo kết quả ngoài mẫu của MỌI biến thể để thấy bao nhiêu b
 """
 from __future__ import annotations
 
+import dataclasses
 import datetime as _dt
 import math
 from dataclasses import dataclass
@@ -37,7 +38,7 @@ class WalkforwardError(Exception):
 def _variant(bias, sl_atr, ratio, sess, rr) -> strategy_mod.Strategy:
     sess_s = "all" if sess is None else "s" + "_".join(f"{a}-{b}" for a, b in sess)
     name = f"wf-b{bias}-sl{sl_atr}-sp{ratio}-{sess_s}-rr{rr}"
-    return strategy_mod.Strategy(name=name, edge_status="proven_oos", bias_threshold=D(bias),
+    return strategy_mod.Strategy(name=name, edge_status="unproven", bias_threshold=D(bias),
                                  sl_atr_mult=D(sl_atr), min_sl_spread_ratio=D(ratio), sessions_utc=sess,
                                  min_rr=D(rr))
 
@@ -127,7 +128,7 @@ def _is_baseline(s: strategy_mod.Strategy) -> bool:
 
 
 def split_time(spans: Sequence[tuple]) -> int:
-    """Mốc chia = đầu + 2/3 khoảng (đầu, cuối) chung của mọi mã, làm tròn xuống giờ."""
+    """Mốc chia = đầu + 2/3 khoảng của HỢP các khoảng dữ liệu của mọi mã (từ đầu sớm nhất đến cuối muộn nhất), làm tròn xuống giờ."""
     lo, hi = min(a for a, _ in spans), max(b for _, b in spans)
     t = lo + (hi - lo) * SPLIT_FRACTION[0] // SPLIT_FRACTION[1]
     return t - t % bt.H1_S
@@ -225,7 +226,8 @@ def apply(result: dict, path=None, today: Optional[_dt.date] = None) -> Optional
     comment = (f"{d}: walk-forward ({', '.join(result['symbols'])}, h4h1, chia tại {result['split_at']}) chọn {sel.strategy.name}.\n"
                f"Trong mẫu: {f(sel.ins)}. Ngoài mẫu: {f(sel.oos)}. Số biến thể thử: {result['grid_size']}, "
                f"dương ngoài mẫu: {result['positive_oos']}.")
-    s = sel.strategy
+    # Biến thể được kiểm ở chế độ h4h1 (không có M15) = bỏ qua M15: ghi require_m15 false cho đúng điều đã kiểm.
+    s = dataclasses.replace(sel.strategy, require_m15=False, edge_status="proven_oos")
     p = strategy_mod.CONFIG_PATH if path is None else path
     with open(p, "w", encoding="utf-8") as fh:
         fh.write(strategy_mod.to_yaml(s, comment))

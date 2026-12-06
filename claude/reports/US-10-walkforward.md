@@ -1,13 +1,13 @@
 # US-10 - Walk-forward cải tiến quy tắc (số thật, chạy 06/12/2026)
 
 Lệnh: `python -m app.cli walkforward --json` (5 mã GOLD, EURUSD, GBPUSD, USDJPY, AUDUSD; chế độ `h4h1`; nến 1h Yahoo trong đệm CSV `data/cache/`,
-cùng dữ liệu với báo cáo US-09). Mã nguồn: `app/strategy.py`, `app/walkforward.py`, `config/strategy.yaml`.
+KHÔNG cùng dữ liệu với báo cáo US-09: đệm nay chạy tới 05/12/2026 nên nến tới 05/12/2026; đối chứng ra 1 713 lệnh h4h1 gộp = 1103 + 608 + 2 vắt qua mốc, khớp bảng gộp của báo cáo US-09 (1 713), còn brief US-10 ghi 1 711 từ lần tải trước đó). Mã nguồn: `app/strategy.py`, `app/walkforward.py`, `config/strategy.yaml`.
 
 ## Cách làm (đúng brief)
 - Lưới CỐ ĐỊNH 48 biến thể (tập con của lưới 72 trong brief, ghi trong `walkforward.build_grid`): 36 biến thể `min_rr` 1,5 =
   `bias_threshold` {0,1; 0,3; 0,5} x `sl_atr_mult` {0,5; 1,0; 1,5} x `min_sl_spread_ratio` {0; 5} x `sessions_utc` {mọi giờ; [[7,17]]}
   và 12 biến thể `min_rr` 2,0 (chỉ `bias_threshold` 0,1). Biến thể số 1 = quy tắc gốc (đối chứng).
-- Chia theo thời gian, không xáo trộn: mốc chia **2025-12-30T00:00Z** = 2/3 khoảng dữ liệu chung (2024-02-19T00:00Z đến 2026-12-05T00:59Z).
+- Chia theo thời gian, không xáo trộn: mốc chia **2025-12-30T00:00Z** = 2/3 khoảng của HỢP các khoảng dữ liệu của 5 mã, từ đầu sớm nhất đến cuối muộn nhất (2024-02-19T00:00Z đến 2026-12-05T00:59Z).
   Lệnh vào trước mốc và đóng trước mốc = phần CHỌN; lệnh vào từ mốc = phần KIỂM; lệnh vắt qua mốc bị bỏ khỏi cả hai
   (đối chứng: 2 lệnh; tối đa 2 lệnh ở mỗi biến thể). Gộp 5 mã (trung bình theo lệnh, SE = độ lệch chuẩn R từng lệnh / căn n).
 - Chọn: kỳ vọng ròng TRONG MẪU cao nhất với >= 100 lệnh trong mẫu. Chấp nhận chỉ khi NGOÀI mẫu: >= 30 lệnh và kỳ vọng ròng > 0 và kỳ vọng - 1 SE > 0.

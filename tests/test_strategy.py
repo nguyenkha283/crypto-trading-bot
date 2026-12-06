@@ -48,6 +48,12 @@ def test_validation_errors_are_clear(bad, frag):
         st.from_dict(bad)
 
 
+def test_symbols_enabled_must_exist_in_instruments():
+    with pytest.raises(st.StrategyError, match="FOOBAR"):
+        st.from_dict({"symbols_enabled": ["EURUSD", "foobar"]})
+    assert st.from_dict({"symbols_enabled": ["eurusd"]}).symbols_enabled == ("EURUSD",)
+
+
 def test_load_errors(tmp_path):
     with pytest.raises(st.StrategyError, match="thiếu"):
         st.load(tmp_path / "none.yaml")

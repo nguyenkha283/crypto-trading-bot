@@ -37,12 +37,13 @@ Lệnh này tự đọc máy quét công khai của TradingView (không cần kh
 
 - `ok` false: `NO_DATA` (TradingView lỗi, thiếu dữ liệu, mã sai) → làm theo mục chống bịa số, **không đưa mức giá**.
 - `tv.conclusion`: `TĂNG`, `GIẢM` hoặc `ĐỨNG NGOÀI`. Dùng đúng kết quả đó, không tự kết luận khác.
-- `tv.bias.h4`, `tv.bias.h1`, `tv.bias.m15` (`up`/`down`/`flat`, từ `tv.score`, ngưỡng ±0,1), `tv.rsi.*`, `tv.atr_h1` (ATR H1): dùng cho mục "Lý do".
+- `tv.bias.h4`, `tv.bias.h1`, `tv.bias.m15` (`up`/`down`/`flat`, từ `tv.score`, ngưỡng `bias_threshold` trong `config/strategy.yaml`), `tv.rsi.*`, `tv.atr_h1` (ATR H1): dùng cho mục "Lý do".
 - `tv.price` / `tv.price_mt5`: giá TradingView (dùng làm `--tv-price` khi so lệch với giá XM).
 - `tv.supports_mt5`, `tv.resistances_mt5`: hỗ trợ/kháng cự đã lọc (tối đa 3 mỗi phía, gần giá trước). Rỗng thì ghi "không có mức phù hợp".
 - `strategy.name`, `strategy.edge_status` (cấp ngoài của JSON, cả `tv` lẫn `plan`): `unproven` nghĩa là quy tắc **chưa được chứng minh có lợi thế**
-  (backtest 2 năm và walk-forward ngoài mẫu chưa cho kỳ vọng dương): luôn ghi dòng `Quy tắc:` trong khuôn trả lời, nói thẳng
-  "chưa chứng minh có lợi thế", không dùng lời hứa lãi. `proven_oos` mới được ghi "đã qua walk-forward ngoài mẫu" (vẫn không phải bảo đảm).
+  (backtest 2 năm cho kỳ vọng ròng ÂM, khoảng -0,14 R/lệnh; walk-forward ngoài mẫu không chọn được biến thể nào): luôn ghi dòng `Quy tắc:` trong khuôn trả lời, nói thẳng
+  "chưa chứng minh có lợi thế", không dùng lời hứa lãi. `proven_oos` mới được ghi "đã qua walk-forward ngoài mẫu", kèm "thống kê quá khứ, không phải bảo đảm".
+  Lưu ý: `sessions_utc` và `symbols_enabled` chỉ được `tv` (đổi kết luận thành ĐỨNG NGOÀI) và `backtest` áp dụng; lệnh `plan` KHÔNG kiểm hai tham số này.
 - Độ mới: "lấy lúc" = `tv.fetched_vn`. `tv.realtime` true → ghi `real-time`; false → `warnings` có `DATA_DELAYED`:
   `tv.market` là `closed` thì ghi "thị trường đóng", còn lại ghi **delayed** kèm `tv.update_mode`. Không bao giờ tự ghi "real-time" khi `tv.realtime` không phải true.
 
@@ -141,7 +142,7 @@ không dùng số nhớ từ trước, không thử nguồn khác để "cứu".
 Kết luận: TĂNG | GIẢM | ĐỨNG NGOÀI
 Tin sắp ra: <tin High 24 giờ tới từ `news-calendar`: tên (đồng tiền) giờ VN; hoặc "không có tin mạnh"; hoặc "không kiểm được lịch tin">
 Lý do: 2–3 gạch đầu dòng (`tv.bias` H4/H1/M15, `tv.rsi`, `tv.atr_h1`)
-Quy tắc: <strategy.name> · <strategy.edge_status>: `unproven` → "chưa chứng minh có lợi thế"; `proven_oos` → "đã qua walk-forward ngoài mẫu"
+Quy tắc: <strategy.name> · <strategy.edge_status>: `unproven` → "chưa chứng minh có lợi thế"; `proven_oos` → "đã qua walk-forward ngoài mẫu; thống kê quá khứ, không phải bảo đảm"
 Hỗ trợ: …, … · Kháng cự: …, …
 Sai khi: <điều kiện làm nhận định sai>
 Giá XM: … · lệch … (… spread)        ← khi người dùng đưa giá XM; nếu chưa, thay bằng một dòng hỏi giá BÁN (bid) XM hiện tại
