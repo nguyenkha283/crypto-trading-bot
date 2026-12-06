@@ -22,10 +22,11 @@ NEWS_SOON = "NEWS_SOON"          # cảnh báo: tin High sắp ra trong hạn hi
 HOLIDAY = "HOLIDAY"              # cảnh báo: hôm nay là ngày lễ của một đồng tiền của mã
 NEWS_UNKNOWN = "NEWS_UNKNOWN"    # cảnh báo: không kiểm được lịch tin
 SPEC_UNVERIFIED = "SPEC_UNVERIFIED"  # từ chối: mã chưa có Specification thật (spec_verified: false)
+SL_TOO_TIGHT = "SL_TOO_TIGHT"  # từ chối: |vào - SL| < min_sl_spread_ratio x spread (strategy.yaml)
 FEW_TRADES = "FEW_TRADES"      # cảnh báo: backtest dưới 30 lệnh, số liệu chưa đủ tin
 
 ALL_CODES = (
     BREACHED, BUDGET_EXHAUSTED, LOT_BELOW_MIN, MARGIN_LIMITED, UNSUPPORTED_SYMBOL,
     BAD_LEVELS, RR_TOO_LOW, PRICE_DEVIATION, BUFFER_LOW, PEAK_RAISED, BAD_INPUT, CONFIG_ERROR,
-    NO_DATA, DATA_DELAYED, NEWS_BLACKOUT, NEWS_SOON, HOLIDAY, NEWS_UNKNOWN, FEW_TRADES, SPEC_UNVERIFIED,
+    NO_DATA, DATA_DELAYED, NEWS_BLACKOUT, NEWS_SOON, HOLIDAY, NEWS_UNKNOWN, FEW_TRADES, SL_TOO_TIGHT, SPEC_UNVERIFIED,
 )

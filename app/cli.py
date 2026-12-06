@@ -9,6 +9,7 @@ from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal, InvalidOperation
 
 from . import DISCLAIMER, codes
 from . import analysis, backtest as bt_mod, econ_calendar, history as hist_mod, plan as plan_mod, price_check, scan as scan_mod, session, tv as tv_mod
+from . import strategy as strategy_mod, walkforward as wf_mod
 from .fmt import mt5_num, vn
 from .instruments import InstrumentConfigError, load_config
 from .risk import RiskResult, calc_lot
@@ -133,7 +134,11 @@ def build_parser() -> argparse.ArgumentParser:
     sc = sub.add_parser("scan", help="Quét nhiều mã, xếp hạng cơ hội MUA/BÁN theo quy tắc viết sẵn (US-01)")
     sc.add_argument("--symbols", default=None, help="danh sách mã cách nhau bằng dấu phẩy (mặc định: mọi mã trong YAML)")
     sc.add_argument("--top", type=int, default=scan_mod.DEFAULT_TOP, help="số ứng viên in ra (mặc định 5)")
-    for sp in (c, lv, m, d, pl, so, bt, sc):
+    wf = sub.add_parser("walkforward", help="Walk-forward lưới 48 biến thể quy tắc (US-10): chọn 2/3 đầu, kiểm 1/3 cuối")
+    wf.add_argument("--symbols", default=",".join(wf_mod.SYMBOLS), help="các mã cách nhau bằng dấu phẩy (mặc định 5 mã MVP)")
+    wf.add_argument("--apply", action="store_true",
+                    help="nếu biến thể được CHẤP NHẬN thì ghi vào config/strategy.yaml (mặc định: không ghi gì)")
+    for sp in (c, lv, m, d, pl, so, bt, sc, wf):
         sp.add_argument("--json", action="store_true", help="in JSON theo hợp đồng schema_version 1")
     return p
 
@@ -234,6 +239,13 @@ def _emit(j: dict, text: str, want_json: bool) -> None:
     print(json.dumps(j, ensure_ascii=False, indent=2) if want_json else text + "\n" + DISCLAIMER)
 
 
+def _strategy_line(strat) -> str:
+    """Dòng nhãn quy tắc ở cuối bản chữ của tv/plan: chưa chứng minh thì nói thẳng."""
+    note = ("chưa chứng minh có lợi thế (backtest US-09: kỳ vọng ròng âm; walk-forward US-10: không biến thể nào qua cổng ngoài mẫu)"
+            if strat.edge_status == "unproven" else "đã qua walk-forward ngoài mẫu; thống kê quá khứ, không phải bảo đảm")
+    return f"\nQuy tắc: {strat.name} · edge_status: {strat.edge_status} — {note}."
+
+
 def _vn_time(t: datetime) -> str:
     return t.astimezone(timezone(timedelta(hours=7))).strftime("%H:%M %d/%m")
 
@@ -271,15 +283,17 @@ def _run_new(a) -> int:
             inst = cfg.instruments[a.symbol]
             if inst.quote_type == "CROSS":
                 return _fail(codes.UNSUPPORTED_SYMBOL, f"Mã chéo chưa hỗ trợ: {a.symbol}", js, key, 2)
+            strat = strategy_mod.load()
             try:
-                r = tv_mod.analyze(inst, holiday_check=True)
+                r = tv_mod.analyze(inst, holiday_check=True, strategy=strat)
             except tv_mod.UnsupportedExchange as e:
                 return _fail(codes.CONFIG_ERROR, f"Lỗi cấu hình: {e}", js, key)
             if js:
-                print(json.dumps(_envelope(key, r.ok, r.reason_code, r.message, r.warnings, r.data),
-                                 ensure_ascii=False, indent=2))
+                j = _envelope(key, r.ok, r.reason_code, r.message, r.warnings, r.data)
+                j["strategy"] = strat.public()
+                print(json.dumps(j, ensure_ascii=False, indent=2))
             else:
-                print(tv_mod.to_text(r) + "\n" + DISCLAIMER)
+                print(tv_mod.to_text(r) + _strategy_line(strat) + "\n" + DISCLAIMER)
             return 0 if r.ok else 2
         if key == "news_calendar":
             return _news_calendar(a, key, cfg)
@@ -300,7 +314,7 @@ def _run_new(a) -> int:
         dv = price_check.deviation(a.symbol, a.tv_price, a.xm_price, cfg)
     except price_check.UnsupportedSymbol as e:
         return _fail(codes.UNSUPPORTED_SYMBOL, str(e), js, key, 2)
-    except (InstrumentConfigError, OSError) as e:
+    except (InstrumentConfigError, strategy_mod.StrategyError, OSError) as e:
         return _fail(codes.CONFIG_ERROR, f"Lỗi cấu hình: {e}", js, key)
     except ValueError as e:
         return _fail(codes.BAD_INPUT, f"Đầu vào không hợp lệ: {e}", js, key)
@@ -352,24 +366,26 @@ def _run_plan(a) -> int:
     key, js = PLAN_CMDS[a.cmd], a.json
     a.symbol = a.symbol.strip().upper()
     try:
+        strat = strategy_mod.load()
         if a.cmd == "sl-offset":
-            o = plan_mod.sl_offset(a.symbol, a.side, a.level, a.atr_h1)
+            o = plan_mod.sl_offset(a.symbol, a.side, a.level, a.atr_h1, atr_mult=strat.sl_atr_mult)
             dg = o["digits"]
             payload = {"symbol": o["symbol"], "side": o["side"], "level": float(o["level"]),
                        "atr_h1": float(o["atr_h1"]), "spread": float(o["spread"]),
                        "offset": float(o["offset"]), "sl": float(o["sl"]), "sl_mt5": o["sl_mt5"]}
-            msg = "SL = mức cản " + ("trừ" if a.side == "buy" else "cộng") + " max(spread, 0,5 x ATR H1), làm tròn ra xa giá."
+            mult = vn(strat.sl_atr_mult.normalize(), 1)
+            msg = "SL = mức cản " + ("trừ" if a.side == "buy" else "cộng") + f" max(spread, {mult} x ATR H1), làm tròn ra xa giá."
             _emit(_envelope(key, True, codes.OK, msg, [], payload),
-                  f"SL: {o['sl_mt5']} (đệm {o['offset']} = max(spread {o['spread']}, 0,5 x ATR {o['atr_h1']}))", js)
+                  f"SL: {o['sl_mt5']} (đệm {o['offset']} = max(spread {o['spread']}, {mult} x ATR {o['atr_h1']}))", js)
             return 0
         res = plan_mod.plan(a.symbol, a.side, a.entry, a.sl, a.tp, a.tv_price, a.xm_price, a.equity,
                             a.peak, open_risk=a.open_risk, free_margin=a.free_margin,
                             valid_hours=a.valid_hours, order=a.order,
                             allow_low_buffer=a.allow_low_buffer, now=a.now,
-                            news_check=not a.no_news_check, allow_news=a.allow_news)
+                            news_check=not a.no_news_check, allow_news=a.allow_news, strategy=strat)
     except price_check.UnsupportedSymbol as e:
         return _fail(codes.UNSUPPORTED_SYMBOL, str(e), js, key, 2)
-    except (InstrumentConfigError, OSError) as e:
+    except (InstrumentConfigError, strategy_mod.StrategyError, OSError) as e:
         return _fail(codes.CONFIG_ERROR, f"Lỗi cấu hình: {e}", js, key)
     except ValueError as e:
         return _fail(codes.BAD_INPUT, f"Đầu vào không hợp lệ: {e}", js, key)
@@ -397,6 +413,7 @@ def _run_plan(a) -> int:
         if p.get("news") is not None:
             payload["news"] = p["news"]
     j = _envelope(key, res.ok, res.reason_code, res.message, res.warnings, payload)
+    j["strategy"] = strat.public()
     if res.extra:
         j["rr"] = {"rr": float(res.extra["rr"].quantize(Decimal("0.0001"), rounding=ROUND_FLOOR)),
                    "rr_display": res.extra["rr_display"]}
@@ -407,7 +424,7 @@ def _run_plan(a) -> int:
     if js:
         print(json.dumps(j, ensure_ascii=False, indent=2))
     else:
-        print(plan_mod.to_text(res) + "\n" + DISCLAIMER)
+        print(plan_mod.to_text(res) + _strategy_line(strat) + "\n" + DISCLAIMER)
     return 0 if res.ok else 2
 
 
@@ -429,7 +446,7 @@ def _run_backtest(a) -> int:
             r = _envelope(key, False, codes.NO_DATA, f"Không có dữ liệu: {e}. Không đưa số liệu.", [], None)
             print(json.dumps(r, ensure_ascii=False, indent=2) if js else f"TỪ CHỐI [NO_DATA]: {r['message']}\n{DISCLAIMER}")
             return 2
-    except (InstrumentConfigError, OSError) as e:
+    except (InstrumentConfigError, strategy_mod.StrategyError, OSError) as e:
         return _fail(codes.CONFIG_ERROR, f"Lỗi cấu hình: {e}", js, key)
     except ValueError as e:
         return _fail(codes.BAD_INPUT, f"Đầu vào không hợp lệ: {e}", js, key)
@@ -507,13 +524,43 @@ def _run_scan(a) -> int:
     return 0 if ok else 2
 
 
+def _run_walkforward(a) -> int:
+    key, js = "walkforward", a.json
+    syms = [x.strip().upper() for x in a.symbols.split(",") if x.strip()]
+    try:
+        res = wf_mod.run(syms, lambda inst: hist_mod.load_bars(inst.yahoo_symbol, "1h"))
+        applied = wf_mod.apply(res) if a.apply else None
+    except hist_mod.HistoryError as e:
+        r = _envelope(key, False, codes.NO_DATA, f"Không có dữ liệu: {e}. Không đưa số liệu.", [], None)
+        print(json.dumps(r, ensure_ascii=False, indent=2) if js else f"TỪ CHỐI [NO_DATA]: {r['message']}\n{DISCLAIMER}")
+        return 2
+    except wf_mod.WalkforwardError as e:
+        return _fail(codes.BAD_INPUT, f"Đầu vào không hợp lệ: {e}", js, key)
+    except (InstrumentConfigError, OSError) as e:
+        return _fail(codes.CONFIG_ERROR, f"Lỗi cấu hình: {e}", js, key)
+    res.pop("_results")
+    res["applied"] = applied is not None
+    msg = (f"{res['grid_size']} biến thể, {res['positive_oos']} dương ngoài mẫu. "
+           + ("Chấp nhận: " + res["selected"] if res["accepted"] else "Không chấp nhận biến thể nào; giữ mặc định (edge_status unproven)."))
+    if js:
+        print(json.dumps(_envelope(key, True, codes.OK, msg, [], res), ensure_ascii=False, indent=2))
+        return 0
+    f = lambda s: "-" if s["expectancy_r"] is None else f"{s['n']:>4} {s['expectancy_r']:+.3f}" + (f"±{s['se']:.3f}" if s['se'] is not None else "")
+    L = [f"Walk-forward {res['mode']} · {', '.join(res['symbols'])} · dữ liệu {res['data_from']} -> {res['data_to']} · chia tại {res['split_at']}",
+         "id | trong mẫu (lệnh, R±SE) | ngoài mẫu (lệnh, R±SE)"]
+    L += [f"{v['id']} | {f(v['in_sample'])} | {f(v['out_of_sample'])}" for v in res["variants"]]
+    L += [f"Chọn (trong mẫu cao nhất, >= {wf_mod.MIN_IS_TRADES} lệnh): {res['selected'] or 'không có'}", res["reason"], msg]
+    print("\n".join(L) + "\n" + DISCLAIMER)
+    return 0
+
+
 def main(argv=None) -> int:
     args = sys.argv[1:] if argv is None else list(argv)
     want_json = "--json" in args
     try:
         a = build_parser().parse_args(args)
     except ArgError as e:
-        key = (args[0].replace("-", "_") if args and (args[0] in NEW_CMDS or args[0] in ("backtest", "scan")) else
+        key = (args[0].replace("-", "_") if args and (args[0] in NEW_CMDS or args[0] in ("backtest", "scan", "walkforward")) else
                PLAN_CMDS.get(args[0], "risk") if args else "risk")
         return _fail(codes.BAD_INPUT, f"Tham số không hợp lệ: {e}", want_json, key)
     if a.cmd in NEW_CMDS:
@@ -524,6 +571,8 @@ def main(argv=None) -> int:
         return _run_backtest(a)
     if a.cmd == "scan":
         return _run_scan(a)
+    if a.cmd == "walkforward":
+        return _run_walkforward(a)
     h = Decimal(100)
     try:
         res = calc_lot(a.symbol, a.equity, a.peak, a.entry, a.sl, open_risk=a.open_risk,

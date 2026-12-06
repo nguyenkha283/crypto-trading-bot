@@ -15,7 +15,7 @@ from typing import List, Optional
 
 import yaml
 
-from . import codes, econ_calendar, price_check
+from . import codes, econ_calendar, price_check, strategy as strategy_mod
 from .fmt import floor_dp, mt5_num, vn
 from .instruments import InstrumentsConfig, load_config
 from .risk import RiskResult, calc_lot
@@ -68,8 +68,10 @@ def _fmt_time(t: _dt.datetime) -> str:
     return t.strftime("%H:%M %d/%m")
 
 
-def sl_offset(symbol, side, level, atr_h1, config: Optional[InstrumentsConfig] = None) -> dict:
-    """SL ngoài mức cản `level` thêm max(spread, 0,5 x ATR H1); làm tròn về phía xa giá (an toàn)."""
+def sl_offset(symbol, side, level, atr_h1, config: Optional[InstrumentsConfig] = None,
+              atr_mult=None) -> dict:
+    """SL ngoài mức cản `level` thêm max(spread, sl_atr_mult x ATR H1) (mặc định 0,5; strategy.yaml);
+    làm tròn về phía xa giá (an toàn)."""
     cfg = config or load_config()
     sym = str(symbol).upper()
     inst = cfg.instruments.get(sym)
@@ -80,7 +82,8 @@ def sl_offset(symbol, side, level, atr_h1, config: Optional[InstrumentsConfig] =
     level, atr = D(str(level)), D(str(atr_h1))
     if not (level.is_finite() and atr.is_finite()) or level <= 0 or atr <= 0 or level > MAX_ABS or atr > MAX_ABS:
         raise ValueError("level và atr_h1 phải là số hữu hạn > 0")
-    off = max(inst.spread_ref, D("0.5") * atr)
+    mult = strategy_mod.load().sl_atr_mult if atr_mult is None else D(str(atr_mult))
+    off = max(inst.spread_ref, mult * atr)
     q = D(1).scaleb(-inst.digits)
     if side == "buy":
         sl = (level - off).quantize(q, rounding=ROUND_FLOOR)
@@ -96,10 +99,10 @@ def rr_parts(entry, sl, tp, spread):
     return abs(tp - entry) - spread, abs(entry - sl) + spread
 
 
-def rr_ok(entry, sl, tp, spread) -> bool:
-    """R:R >= MIN_RR (so sánh giá trị chính xác, không chia)."""
+def rr_ok(entry, sl, tp, spread, min_rr=None) -> bool:
+    """R:R >= min_rr (mặc định MIN_RR = 1,5; so sánh giá trị chính xác, không chia)."""
     num, den = rr_parts(entry, sl, tp, spread)
-    return num >= MIN_RR * den
+    return num >= (MIN_RR if min_rr is None else D(str(min_rr))) * den
 
 
 def _refuse(code, msg, warnings=(), risk=None, news=None) -> PlanResult:
@@ -110,17 +113,17 @@ def plan(symbol, side, entry, sl, tp, tv_price, xm_price, equity, peak, *, open_
          free_margin=None, valid_hours=4, order="auto", allow_low_buffer=False,
          now: Optional[_dt.datetime] = None, config: Optional[InstrumentsConfig] = None,
          time_config: Optional[dict] = None, news_check: bool = True, allow_news: bool = False,
-         news_fetch=None) -> PlanResult:
+         news_fetch=None, strategy=None) -> PlanResult:
     with localcontext() as ctx:
         ctx.prec = 40
         return _plan(symbol, side, entry, sl, tp, tv_price, xm_price, equity, peak, open_risk,
                      free_margin, valid_hours, order, allow_low_buffer, now, config, time_config,
-                     news_check, allow_news, news_fetch)
+                     news_check, allow_news, news_fetch, strategy or strategy_mod.load())
 
 
 def _plan(symbol, side, entry, sl, tp, tv_price, xm_price, equity, peak, open_risk, free_margin,
           valid_hours, order, allow_low_buffer, now, config, time_config, news_check=False,
-          allow_news=False, news_fetch=None) -> PlanResult:
+          allow_news=False, news_fetch=None, strat=None) -> PlanResult:
     cfg = config or load_config()
     sym = str(symbol).strip().upper()
     side = str(side).strip().lower()
@@ -195,10 +198,14 @@ def _plan(symbol, side, entry, sl, tp, tv_price, xm_price, equity, peak, open_ri
     num, den = rr_parts(entry, sl, tp, spread)
     rr = num / den
     rr_disp = vn(floor_dp(rr, 2), 2)
-    if not rr_ok(entry, sl, tp, spread):
-        r = _refuse(codes.RR_TOO_LOW, f"R:R {rr_disp} thấp hơn 1,5: không đưa kế hoạch.", warnings)
+    if not rr_ok(entry, sl, tp, spread, strat.min_rr):
+        r = _refuse(codes.RR_TOO_LOW, f"R:R {rr_disp} thấp hơn {vn(strat.min_rr.normalize(), 1)}: không đưa kế hoạch.",
+                    warnings)
         r.extra = {"rr": rr, "rr_display": rr_disp}
         return r
+    if strat.min_sl_spread_ratio > 0 and abs(entry - sl) < strat.min_sl_spread_ratio * spread:
+        return _refuse(codes.SL_TOO_TIGHT, f"SL cách vào chưa tới {vn(strat.min_sl_spread_ratio.normalize(), 1)} "
+                       "lần spread: spread ăn quá nhiều rủi ro, không đưa kế hoạch.", warnings)
 
     # 7. lot
     risk = calc_lot(sym, equity, peak, entry, sl, open_risk=open_risk, free_margin=free_margin, config=cfg)

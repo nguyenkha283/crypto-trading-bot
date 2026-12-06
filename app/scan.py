@@ -16,7 +16,7 @@ import datetime as _dt
 from decimal import Decimal
 from typing import List, Optional, Sequence
 
-from . import analysis, backtest as bt_mod, codes, econ_calendar, plan as plan_mod, session, tv
+from . import analysis, backtest as bt_mod, codes, econ_calendar, plan as plan_mod, session, strategy as strategy_mod, tv, walkforward
 from .fmt import floor_dp, mt5_num, vn
 from .instruments import Instrument, InstrumentsConfig
 
@@ -24,8 +24,7 @@ D = Decimal
 DEFAULT_TOP = 5
 HIGH_NEWS_WINDOW_H = 4
 LOOKAHEAD_H = 24
-# US-10 (walk-forward) sẽ thay hằng này bằng trạng thái thật; đến lúc đó mọi mã coi là chưa chứng minh.
-EDGE_UNPROVEN = "unproven"
+EDGE_UNPROVEN = "unproven"  # mặc định; edge_status thật lấy từ config/strategy.yaml (US-10), chỉ áp cho mã đã walk-forward
 RANK_KEY = ("R:R theo quy tắc skill (cao trước)", "|điểm H4| + |điểm H1| (cao trước)",
             "không có tin High trong 4 giờ tới (có trước)", "tên mã (A-Z)")
 SIDE = {analysis.UP_CONCLUSION: "buy", analysis.DOWN_CONCLUSION: "sell"}
@@ -75,8 +74,9 @@ def _lot_note(inst: Instrument) -> Optional[str]:
 
 def scan_symbols(cfg: InstrumentsConfig, symbols: Optional[Sequence[str]] = None, *, now: _dt.datetime,
                  top: int = DEFAULT_TOP, tv_fetch=None, cal=None, cal_error: bool = False,
-                 backtest_dir=None) -> dict:
+                 backtest_dir=None, strategy=None) -> dict:
     """Quét. `cal` = econ_calendar.Calendar (None + cal_error=True nếu không lấy được). Trả dict payload."""
+    strat = strategy or strategy_mod.load()
     syms = list(symbols) if symbols else list(cfg.instruments)
     insts = [cfg.instruments[s] for s in syms]
     raw = tv.scan_many(insts, tv_fetch)
@@ -85,7 +85,7 @@ def scan_symbols(cfg: InstrumentsConfig, symbols: Optional[Sequence[str]] = None
     for inst in insts:
         sym = inst.symbol
         try:
-            item = _one(inst, raw.get(sym), now, cal, cfg, backtest_dir)
+            item = _one(inst, raw.get(sym), now, cal, cfg, backtest_dir, strat)
         except tv.UnsupportedExchange as e:
             excluded.append(_excl(sym, codes.CONFIG_ERROR, f"lỗi cấu hình: {e}"))
             continue
@@ -109,9 +109,9 @@ def scan_symbols(cfg: InstrumentsConfig, symbols: Optional[Sequence[str]] = None
     }
 
 
-def _one(inst: Instrument, pre, now, cal, cfg: InstrumentsConfig, backtest_dir) -> dict:
+def _one(inst: Instrument, pre, now, cal, cfg: InstrumentsConfig, backtest_dir, strat) -> dict:
     sym = inst.symbol
-    r = tv.analyze(inst, now=now, prefetched=pre)
+    r = tv.analyze(inst, now=now, prefetched=pre, strategy=strat)
     if not r.ok:
         return {"excluded": _excl(sym, r.reason_code, r.message)}
     d = r.data
@@ -154,7 +154,7 @@ def _one(inst: Instrument, pre, now, cal, cfg: InstrumentsConfig, backtest_dir) 
         "news_next_high": nxt, "spec_verified": inst.spec_verified, "lot_note": _lot_note(inst),
         "backtest": ({"expectancy_r": bt["expectancy_r"], "trades": bt["trades"], "mode": bt["mode"],
                       "generated_utc": bt["generated_utc"]} if bt else None),
-        "edge_status": EDGE_UNPROVEN, "source": d["source"], "fetched_vn": d["fetched_vn"],
+        "edge_status": strat.edge_status if sym in walkforward.SYMBOLS else EDGE_UNPROVEN, "source": d["source"], "fetched_vn": d["fetched_vn"],
         "reasons": reasons, "warnings": warnings,
         "_rr2": rr2, "_strength": strength, "_no_high_4h": cal_ok and not soon,
     }

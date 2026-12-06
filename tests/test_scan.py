@@ -466,3 +466,12 @@ def test_stale_scanner_bar_is_not_realtime():
     fresh = int((OPEN_NOW - timedelta(days=3)).timestamp())
     r = tv.analyze(inst, now=OPEN_NOW, fetch=make_fetch({"FX_IDC:EURUSD": dict(fx(), time=fresh)}))
     assert r.data["realtime"] is True
+
+
+def test_edge_status_from_strategy_only_for_walkforward_symbols():
+    import dataclasses as dc
+    from app import strategy as sm
+    strat = dc.replace(sm.DEFAULT, edge_status="proven_oos")
+    table = {"FX_IDC:EURUSD": fx(), "FX_IDC:USDCAD": fx()}
+    p = scan.scan_symbols(load_config(), ["EURUSD", "USDCAD"], now=OPEN_NOW, cal=cal_with(), tv_fetch=make_fetch(table), strategy=strat)
+    assert {c["symbol"]: c["edge_status"] for c in p["candidates"]} == {"EURUSD": "proven_oos", "USDCAD": "unproven"}

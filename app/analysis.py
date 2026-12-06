@@ -12,11 +12,14 @@ MAX_PER_SIDE = 3
 ATR_MULT = Decimal(2)
 
 
-def conclude(h4: str, h1: str, m15: str) -> str:
-    """TĂNG: H4 và H1 cùng up, M15 khác down. GIẢM: H4 và H1 cùng down, M15 khác up. Còn lại ĐỨNG NGOÀI."""
+def conclude(h4: str, h1: str, m15: str, require_m15: bool = True) -> str:
+    """TĂNG: H4 và H1 cùng up, M15 khác down. GIẢM: H4 và H1 cùng down, M15 khác up. Còn lại ĐỨNG NGOÀI.
+    require_m15=False (strategy.yaml): bỏ qua M15 (coi như flat)."""
     for name, v in (("h4", h4), ("h1", h1), ("m15", m15)):
         if v not in TRENDS:
             raise ValueError(f"{name}: phải là một trong {TRENDS}, nhận {v!r}")
+    if not require_m15:
+        m15 = "flat"
     if h4 == "up" and h1 == "up" and m15 != "down":
         return UP_CONCLUSION
     if h4 == "down" and h1 == "down" and m15 != "up":

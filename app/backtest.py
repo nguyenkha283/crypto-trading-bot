@@ -12,6 +12,8 @@ Quy ước (ghi rõ vì ảnh hưởng số liệu):
 - Giữ tối đa 120 giờ, quá thì đóng ở close. Hết dữ liệu mà lệnh chưa xong thì bỏ lệnh (không tính).
 - Nến H4 gộp từ 1h theo mốc 00/04/08/12/16/20 UTC (không phải mốc phiên của TradingView).
 - Ngày pivot theo UTC; ngày có < 8 nến 1h (vd. mẩu Chủ nhật của forex) không dùng làm "ngày trước".
+- Tham số quy tắc (ngưỡng bias, M15, SL, R:R tối thiểu, phiên, mã) lấy từ config/strategy.yaml (US-10) hoặc tham số
+  `strategy`; phiên tính theo giờ UTC của thời điểm vào lệnh (giờ đóng nến H1).
 - Tài khoản mô phỏng: equity chỉ đổi khi lệnh đóng; bỏ lệnh nếu calc_lot từ chối (vd. LOT_BELOW_MIN; không
   áp luật biên < 30% của plan để thấy rủi ro bị loại); sau khi bị loại (equity < 0,8 x đỉnh) thì dừng mô phỏng tài khoản, thống kê R vẫn chạy tiếp.
 """
@@ -25,7 +27,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
-from . import analysis, plan as plan_mod, risk, ta, tv
+from . import analysis, plan as plan_mod, risk, strategy as strategy_mod, ta, tv
 from .instruments import Instrument, InstrumentsConfig, load_config
 
 D = Decimal
@@ -117,14 +119,15 @@ def daily_pivots(h1: Sequence[ta.Bar], digits: int) -> Dict[int, List[Decimal]]:
 
 
 def simulate_exit(bars: Sequence[ta.Bar], step: int, t_entry: int, side: str, entry: Decimal, sl: Decimal,
-                  tp: Decimal, spread: Decimal, digits: int) -> Optional[Tuple[str, Decimal, int, Decimal]]:
+                  tp: Decimal, spread: Decimal, digits: int,
+                  times: Optional[Sequence[int]] = None) -> Optional[Tuple[str, Decimal, int, Decimal]]:
     """Đi tiếp trên `bars` (nến độ dài `step` giây) từ giờ vào lệnh. Trả (outcome, giá thoát, giờ thoát, R)
     hoặc None nếu hết dữ liệu mà chưa xong. Nến chạm cả SL và TP -> thua."""
     num, den = plan_mod.rr_parts(entry, sl, tp, spread)
     sgn = 1 if side == "buy" else -1
     fsl, ftp = float(sl), float(tp)
     deadline = t_entry + MAX_HOLD_S
-    j = bisect.bisect_left([b.t for b in bars], t_entry)
+    j = bisect.bisect_left(times if times is not None else [b.t for b in bars], t_entry)
     for b in bars[j:]:
         hit_sl = b.l <= fsl if side == "buy" else b.h >= fsl
         hit_tp = b.h >= ftp if side == "buy" else b.l <= ftp
@@ -140,14 +143,16 @@ def simulate_exit(bars: Sequence[ta.Bar], step: int, t_entry: int, side: str, en
 
 
 def _levels_trade(inst: Instrument, cfg: InstrumentsConfig, side: str, entry: Decimal, atr: Decimal,
-                  levels: List[Decimal]) -> Optional[Tuple[Decimal, Decimal]]:
+                  levels: List[Decimal], strat: strategy_mod.Strategy) -> Optional[Tuple[Decimal, Decimal]]:
     sup, res = analysis.filter_levels(entry, levels, atr)
     near, far = (sup, res) if side == "buy" else (res, sup)
     if not near or not far:
         return None
-    sl = plan_mod.sl_offset(inst.symbol, side, near[0], atr, cfg)["sl"]
+    sl = plan_mod.sl_offset(inst.symbol, side, near[0], atr, cfg, atr_mult=strat.sl_atr_mult)["sl"]
+    if strat.min_sl_spread_ratio > 0 and abs(entry - sl) < strat.min_sl_spread_ratio * inst.spread_ref:
+        return None
     for tp in far:  # gần giá nhất trước
-        if plan_mod.rr_ok(entry, sl, tp, inst.spread_ref):
+        if plan_mod.rr_ok(entry, sl, tp, inst.spread_ref, strat.min_rr):
             return sl, tp
     return None
 
@@ -157,27 +162,56 @@ def _last_closed(ends: List[int], t: int) -> int:
     return bisect.bisect_right(ends, t) - 1
 
 
-def run(inst: Instrument, h1: Sequence[ta.Bar], m15: Optional[Sequence[ta.Bar]], mode: str, *,
-        days: Optional[int] = None, config: Optional[InstrumentsConfig] = None) -> BacktestResult:
+@dataclass
+class Prepared:
+    """Phần tính trước không phụ thuộc tham số quy tắc (dùng lại giữa các biến thể ở walk-forward, US-10)."""
+    inst: Instrument
+    mode: str
+    h1: Sequence[ta.Bar]
+    m15: Optional[Sequence[ta.Bar]]
+    r1: list
+    r4: list
+    atr1: list
+    e4: List[int]
+    pivots: Dict[int, List[Decimal]]
+    r15: Optional[list] = None
+    e15: Optional[List[int]] = None
+    times: Optional[List[int]] = None  # giờ mở các nến dùng để đi tiếp tới SL/TP
+
+
+def prepare(inst: Instrument, h1: Sequence[ta.Bar], m15: Optional[Sequence[ta.Bar]], mode: str) -> Prepared:
     if mode not in MODES:
         raise BacktestError(f"mode phải thuộc {MODES}")
     if mode == "full" and not m15:
         raise BacktestError("chế độ full cần nến 15m")
     if len(h1) < ta.MIN_BARS:
         raise BacktestError(f"cần ít nhất {ta.MIN_BARS} nến 1h, có {len(h1)}")
+    h4 = aggregate_h4(h1)
+    p = Prepared(inst, mode, h1, m15, ta.rating_series(h1), ta.rating_series(h4), ta.atr(h1),
+                 [b.t + H4_S for b in h4], daily_pivots(h1, inst.digits))
+    if mode == "full":
+        p.r15 = ta.rating_series(m15)
+        p.e15 = [b.t + M15_S for b in m15]
+    p.times = [b.t for b in (m15 if mode == "full" else h1)]
+    return p
+
+
+def run(inst: Instrument, h1: Sequence[ta.Bar], m15: Optional[Sequence[ta.Bar]], mode: str, *,
+        days: Optional[int] = None, config: Optional[InstrumentsConfig] = None,
+        strategy: Optional[strategy_mod.Strategy] = None, prepared: Optional[Prepared] = None) -> BacktestResult:
+    pre = prepared or prepare(inst, h1, m15, mode)
+    strat = strategy or strategy_mod.load()
     cfg = config or load_config()
     dg = inst.digits
-    h4 = aggregate_h4(h1)
-    r1, r4 = ta.rating_series(h1), ta.rating_series(h4)
-    atr1 = ta.atr(h1)
-    e4 = [b.t + H4_S for b in h4]
-    if mode == "full":
-        r15 = ta.rating_series(m15)
-        e15 = [b.t + M15_S for b in m15]
-    pivots = daily_pivots(h1, dg)
+    h1, m15 = pre.h1, pre.m15
+    r1, r4, atr1, e4, pivots = pre.r1, pre.r4, pre.atr1, pre.e4, pre.pivots
+    r15, e15 = pre.r15, pre.e15
+    th = strat.bias_threshold
     t_last = h1[-1].t + H1_S
     t_min = t_last - days * 86400 if days else None
     res = BacktestResult(inst.symbol, mode, 0, None, None)
+    if not strat.symbol_enabled(inst.symbol):
+        return res
     free_t = 0
     for i, b in enumerate(h1):
         T = b.t + H1_S
@@ -190,14 +224,15 @@ def run(inst: Instrument, h1: Sequence[ta.Bar], m15: Optional[Sequence[ta.Bar]],
             k = _last_closed(e15, T)
             if k < 0 or r15[k] is None or T - e15[k] > H1_S:  # không có 15m gần đó (ngoài khoảng dữ liệu)
                 continue
-            b15 = tv.bias_from_score(repr(r15[k].all))
+            b15 = tv.bias_from_score(repr(r15[k].all), th)
         else:
             b15 = "flat"
         res.bars += 1
         res.period_from = T if res.period_from is None else res.period_from
         res.period_to = T
-        concl = analysis.conclude(tv.bias_from_score(repr(r4[j4].all)), tv.bias_from_score(repr(r1[i].all)), b15)
-        if concl == analysis.STAND_ASIDE:
+        concl = analysis.conclude(tv.bias_from_score(repr(r4[j4].all), th), tv.bias_from_score(repr(r1[i].all), th),
+                                  b15, strat.require_m15)
+        if concl == analysis.STAND_ASIDE or not strat.in_session(T % 86400 // 3600):
             continue
         lv = pivots.get(b.t // 86400)
         atr = _q(atr1[i], dg + 1)
@@ -205,12 +240,12 @@ def run(inst: Instrument, h1: Sequence[ta.Bar], m15: Optional[Sequence[ta.Bar]],
             continue
         side = "buy" if concl == analysis.UP_CONCLUSION else "sell"
         entry = _q(b.c, dg)
-        st = _levels_trade(inst, cfg, side, entry, atr, lv)
+        st = _levels_trade(inst, cfg, side, entry, atr, lv, strat)
         if st is None:
             continue
         sl, tp = st
         walk, step = (m15, M15_S) if mode == "full" else (h1, H1_S)
-        ex = simulate_exit(walk, step, T, side, entry, sl, tp, inst.spread_ref, dg)
+        ex = simulate_exit(walk, step, T, side, entry, sl, tp, inst.spread_ref, dg, pre.times)
         if ex is None:
             break  # hết dữ liệu giữa chừng
         outcome, px, t_ex, r = ex
