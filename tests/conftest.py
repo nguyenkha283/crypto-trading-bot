@@ -7,3 +7,9 @@ from app import backtest
 @pytest.fixture(autouse=True)
 def _isolated_backtest_cache(monkeypatch, tmp_path_factory):
     monkeypatch.setattr(backtest, "CACHE_DIR", tmp_path_factory.mktemp("bt_cache"))
+
+
+@pytest.fixture(autouse=True)
+def _isolated_portfolio(monkeypatch, tmp_path_factory):
+    """US-11: không bao giờ đọc/ghi data/portfolio.json thật khi test (cả test chạy subprocess)."""
+    monkeypatch.setenv("XMBOT_PORTFOLIO", str(tmp_path_factory.mktemp("pf") / "portfolio.json"))
