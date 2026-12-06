@@ -15,7 +15,7 @@ Nhánh `us-11` (từ `phase2` sau US-01). Không chạm XM: lệnh do người d
 - `tests/conftest.py`: autouse trỏ `XMBOT_PORTFOLIO` vào thư mục tạm (test không bao giờ đụng `data/portfolio.json` thật).
 
 ## Quyết định cần biết
-1. Rủi ro mở tính TỪ GIÁ VÀO tới SL (portfolio không có giá). `risk.py` quy ước từ giá hiện tại: lệnh đang lãi mà SL chưa dời thì rủi ro thật lớn hơn đúng bằng phần lãi thả nổi. JSON/chữ ghi `open_risk_basis`.
+1. (Sửa sau review) Rủi ro mở mỗi lệnh = max(từ giá vào, từ giá hiện tại TradingView) tới SL, sàn 0; `plan` lấy giá qua `tv`, thiếu giá -> `OPEN_RISK_UNKNOWN` (nhập `--open-risk` tay). `plan` JSON/chữ có `open_risk_usd`, `open_risk_basis`, `open_risk_source`. Thêm `pos-sl` (lịch sử `sl_history`), `load()` kiểm mã trong config (CONFIG_ERROR), 458 test pass 3.10 + 3.12.
 2. `--sl` của `pos-open` là tùy chọn (brief nói lệnh không SL phải được báo `NO_SL`); thiếu SL thì cảnh báo to.
 3. `plan` từ chối `NO_SL` khi danh mục có lệnh không SL (không bịa số rủi ro); `--open-risk` tay vẫn ghi đè và không đọc tệp.
 4. `result_usd` chưa gồm phí/swap; làm tròn 0,01.

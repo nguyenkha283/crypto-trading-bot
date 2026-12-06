@@ -4,8 +4,9 @@
 - Tệp `data/portfolio.json` (đổi bằng biến môi trường XMBOT_PORTFOLIO), ghi nguyên tử (tệp tạm + os.replace).
   Tệp hỏng -> CONFIG_ERROR, KHÔNG ghi đè, KHÔNG xóa.
 - Mọi số tiền lấy từ `risk.calc_lot` (loss_per_lot), không có công thức tiền riêng ở đây.
-- Rủi ro mở tính TỪ GIÁ VÀO người dùng nhập tới SL, đã gồm đệm spread của `calc_lot`. Lệnh đang lãi mà SL chưa dời
-  thì rủi ro thật (từ giá hiện tại) lớn hơn con số này đúng bằng phần lãi thả nổi.
+- Rủi ro mở theo từng lệnh = max(từ giá vào tới SL, từ giá hiện tại TradingView tới SL), sàn 0, gồm spread của `calc_lot`
+  (đúng định nghĩa `risk.py`: tính từ giá hiện tại). Không có giá thì chỉ có cơ sở giá vào và lệnh đó bị báo `unknown_ids`.
+- Không khóa tệp (một người dùng, một tiến trình mỗi lần): ghi nguyên tử đủ cho mục đích này.
 - Lệnh không SL: không cộng số nào, rủi ro "không giới hạn" (NO_SL).
 """
 from __future__ import annotations
@@ -55,8 +56,8 @@ def _bad_file(p, why):
                           f"Tệp danh mục {p} hỏng ({why}). Không tự sửa/xóa: kiểm tra hoặc đổi tên tệp rồi chạy lại.")
 
 
-def load(p: Optional[Path] = None) -> dict:
-    """Đọc danh mục; tệp chưa có -> danh mục rỗng. Tệp hỏng -> PortfolioError(CONFIG_ERROR)."""
+def load(p: Optional[Path] = None, config: Optional[InstrumentsConfig] = None) -> dict:
+    """Đọc danh mục; tệp chưa có -> danh mục rỗng. Tệp hỏng hoặc có mã không có trong config -> CONFIG_ERROR."""
     p = Path(p or path())
     if not p.exists():
         return {"schema_version": SCHEMA, "next_id": 1, "positions": []}
@@ -84,7 +85,15 @@ def load(p: Optional[Path] = None) -> dict:
         if q["side"] not in ("buy", "sell") or isinstance(q["id"], bool) or not isinstance(q["id"], int) \
                 or q["id"] in seen or q["id"] >= nid:
             raise _bad_file(p, f"lệnh {q.get('id')} sai id/hướng")
+        if not isinstance(q["symbol"], str) or not isinstance(q.get("sl_history", []), list):
+            raise _bad_file(p, f"lệnh {q['id']} sai symbol/sl_history")
         seen.add(q["id"])
+    if poss:
+        known = (config or load_config()).instruments
+        for q in poss:
+            if q["symbol"] not in known:
+                raise PortfolioError(codes.CONFIG_ERROR, f"Tệp danh mục {p}: lệnh {q['id']} có mã {q['symbol']!r} không có trong "
+                                     "config/instruments.yaml. Không tự sửa/xóa tệp: thêm mã vào config hoặc sửa tệp bằng tay.")
     return data
 
 
@@ -173,10 +182,10 @@ def open_position(symbol, side, lot, entry, sl=None, tp=None, note="", *, now=No
             raise PortfolioError(codes.BAD_INPUT, "SL sai phía: lệnh mua cần SL < vào, lệnh bán cần SL > vào.")
         if tp is not None and not (tp > entry if buy else tp < entry):
             raise PortfolioError(codes.BAD_INPUT, "TP sai phía: lệnh mua cần TP > vào, lệnh bán cần TP < vào.")
-    data = load(p)  # tệp hỏng -> CONFIG_ERROR trước khi ghi gì
+    data = load(p, cfg)  # tệp hỏng -> CONFIG_ERROR trước khi ghi gì
     pos = {"id": data["next_id"], "symbol": inst.symbol, "side": side, "lot": _s(lot), "entry": _s(entry),
            "sl": _s(sl), "tp": _s(tp), "opened_utc": _now(now), "note": str(note or ""),
-           "closed_utc": None, "close_price": None, "result_usd": None}
+           "closed_utc": None, "close_price": None, "result_usd": None, "sl_history": []}
     data["positions"].append(pos)
     data["next_id"] += 1
     save(data, p)
@@ -198,7 +207,7 @@ def result_usd(pos: dict, price, cfg: InstrumentsConfig) -> Decimal:
 def close_position(pid, price, *, now=None, p=None, config: Optional[InstrumentsConfig] = None) -> dict:
     cfg = config or load_config()
     price = _d("price", price)
-    data = load(p)
+    data = load(p, cfg)
     pos = next((q for q in data["positions"] if q["id"] == pid), None)
     if pos is None:
         raise PortfolioError(codes.POSITION_NOT_FOUND, f"Không có lệnh id {pid} trong danh mục.")
@@ -215,11 +224,12 @@ def list_positions(*, include_closed=False, p=None) -> List[dict]:
     return [q for q in load(p)["positions"] if include_closed or q["closed_utc"] is None]
 
 
-def open_risk_usd(positions: List[dict], config: Optional[InstrumentsConfig] = None) -> dict:
-    """Tổng USD mất nếu mọi SL bị chạm (từ giá vào, có đệm spread của calc_lot).
-    Lệnh không SL: unlimited=True, không cộng số nào (`usd` chỉ là phần của các lệnh CÓ SL)."""
+def open_risk_usd(positions: List[dict], config: Optional[InstrumentsConfig] = None, prices=None) -> dict:
+    """Tổng USD mất nếu mọi SL bị chạm. Mỗi lệnh: max(từ giá vào, từ giá hiện tại) tới SL, sàn 0, gồm spread của calc_lot.
+    `prices` {mã: {"price": x} | None}: None (cả tham số) = chỉ cơ sở giá vào; thiếu giá của mã -> lệnh vào `unknown_ids`
+    (chỉ có cơ sở giá vào, KHÔNG đủ để tin). Lệnh không SL: unlimited=True, không cộng số nào."""
     cfg = config or load_config()
-    total, no_sl, per = D(0), [], {}
+    total, no_sl, unknown, per = D(0), [], [], {}
     with localcontext() as ctx:
         ctx.prec = 40
         for q in positions:
@@ -229,10 +239,47 @@ def open_risk_usd(positions: List[dict], config: Optional[InstrumentsConfig] = N
                 no_sl.append(q["id"])
                 continue
             _inst(q["symbol"], cfg)
-            per[q["id"]] = D(q["lot"]) * _loss_per_lot(q["symbol"], D(q["entry"]), D(q["sl"]), None, cfg)
-            total += per[q["id"]]
-    return {"usd": total, "unlimited": bool(no_sl), "no_sl_ids": no_sl, "per_position": per,
-            "basis": "từ giá vào tới SL, gồm spread"}
+            lot, entry, sl, buy = D(q["lot"]), D(q["entry"]), D(q["sl"]), q["side"] == "buy"
+            r = lot * _loss_per_lot(q["symbol"], entry, sl, None, cfg) if (sl < entry if buy else sl > entry) else D(0)
+            if prices is not None:
+                pr = prices.get(q["symbol"])
+                try:
+                    price = D(str(pr["price"])) if pr else None
+                    if price is not None and (not price.is_finite() or price <= 0):
+                        price = None
+                except (InvalidOperation, ValueError, KeyError, TypeError):
+                    price = None
+                if price is None:
+                    unknown.append(q["id"])
+                elif (sl < price if buy else sl > price):
+                    r = max(r, lot * _loss_per_lot(q["symbol"], price, sl, None, cfg))
+            per[q["id"]] = r
+            total += r
+    basis = ("max(từ giá vào, từ giá hiện tại TradingView) tới SL, gồm spread, sàn 0" if prices is not None
+             else "từ giá vào tới SL, gồm spread (chưa có giá hiện tại)")
+    return {"usd": total, "unlimited": bool(no_sl), "no_sl_ids": no_sl, "unknown_ids": unknown,
+            "per_position": per, "basis": basis}
+
+
+def move_sl(pid, sl, *, price=None, now=None, p=None, config: Optional[InstrumentsConfig] = None) -> dict:
+    """Dời SL (trailing/hòa vốn). SL phía lãi của giá vào được phép. Có `price` (TradingView) thì SL phải ở phía thua của
+    giá đó (mua: SL < giá; bán: SL > giá) nếu không BAD_INPUT; không có giá thì nơi gọi tự cảnh báo. Lưu lịch sử đổi SL."""
+    cfg = config or load_config()
+    sl = _d("sl", sl)
+    data = load(p, cfg)
+    pos = next((q for q in data["positions"] if q["id"] == pid), None)
+    if pos is None or pos["closed_utc"] is not None:
+        raise PortfolioError(codes.POSITION_NOT_FOUND, f"Không có lệnh đang mở id {pid} trong danh mục.")
+    _inst(pos["symbol"], cfg)
+    if price is not None:
+        pr = D(str(price))
+        if not (sl < pr if pos["side"] == "buy" else sl > pr):
+            raise PortfolioError(codes.BAD_INPUT, f"SL {sl} sai phía so với giá TradingView hiện tại {pr}: "
+                                 "lệnh mua cần SL < giá, lệnh bán cần SL > giá.")
+    pos.setdefault("sl_history", []).append({"utc": _now(now), "from": pos["sl"], "to": _s(sl)})
+    pos["sl"] = _s(sl)
+    save(data, p)
+    return pos
 
 
 def mark(positions: List[dict], prices: Dict[str, Optional[dict]], config: Optional[InstrumentsConfig] = None) -> List[dict]:

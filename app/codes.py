@@ -26,10 +26,11 @@ SL_TOO_TIGHT = "SL_TOO_TIGHT"  # từ chối: |vào - SL| < min_sl_spread_ratio 
 FEW_TRADES = "FEW_TRADES"      # cảnh báo: backtest dưới 30 lệnh, số liệu chưa đủ tin
 NO_SL = "NO_SL"                # lệnh trong danh mục không có SL: rủi ro không giới hạn, không cộng số bịa (US-11)
 POSITION_NOT_FOUND = "POSITION_NOT_FOUND"  # pos-close: không có lệnh đang mở với id đó (US-11)
+OPEN_RISK_UNKNOWN = "OPEN_RISK_UNKNOWN"  # không có giá hiện tại của lệnh đang mở: không tính được rủi ro mở, hãy nhập --open-risk tay (US-11)
 
 ALL_CODES = (
     BREACHED, BUDGET_EXHAUSTED, LOT_BELOW_MIN, MARGIN_LIMITED, UNSUPPORTED_SYMBOL,
     BAD_LEVELS, RR_TOO_LOW, PRICE_DEVIATION, BUFFER_LOW, PEAK_RAISED, BAD_INPUT, CONFIG_ERROR,
     NO_DATA, DATA_DELAYED, NEWS_BLACKOUT, NEWS_SOON, HOLIDAY, NEWS_UNKNOWN, FEW_TRADES, SL_TOO_TIGHT, SPEC_UNVERIFIED,
-    NO_SL, POSITION_NOT_FOUND,
+    NO_SL, POSITION_NOT_FOUND, OPEN_RISK_UNKNOWN,
 )

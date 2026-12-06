@@ -5,7 +5,7 @@ import argparse
 import json
 import sys
 from datetime import datetime, timedelta, timezone
-from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal, InvalidOperation
+from decimal import ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP, Decimal, InvalidOperation
 
 from . import DISCLAIMER, codes
 from . import analysis, backtest as bt_mod, econ_calendar, history as hist_mod, plan as plan_mod, portfolio as pf_mod, price_check, scan as scan_mod, session, tv as tv_mod
@@ -152,9 +152,13 @@ def build_parser() -> argparse.ArgumentParser:
     pc.add_argument("--id", type=int, required=True)
     pc.add_argument("--price", type=_dec, required=True, help="giá đóng thực tế trên XM, bạn tự nhập")
     pc.add_argument("--now", type=_iso, default=None, help="ISO 8601 (mặc định: bây giờ)")
+    ps = sub.add_parser("pos-sl", help="Dời SL của một lệnh đang mở (trailing/hòa vốn); giữ lịch sử đổi SL")
+    ps.add_argument("--id", type=int, required=True)
+    ps.add_argument("--sl", type=_dec, required=True, help="SL mới (phía lãi của giá vào được phép)")
+    ps.add_argument("--now", type=_iso, default=None, help="ISO 8601 (mặc định: bây giờ)")
     pli = sub.add_parser("pos-list", help="Danh mục lệnh mở + lãi/lỗ thả nổi (giá TradingView) + rủi ro mở")
     pli.add_argument("--all", action="store_true", help="gồm cả lệnh đã đóng")
-    for sp in (c, lv, m, d, pl, so, bt, sc, wf, po, pc, pli):
+    for sp in (c, lv, m, d, pl, so, bt, sc, wf, po, pc, ps, pli):
         sp.add_argument("--json", action="store_true", help="in JSON theo hợp đồng schema_version 1")
     return p
 
@@ -162,13 +166,13 @@ def build_parser() -> argparse.ArgumentParser:
 SAFE_FIELDS = ("buffer", "buffer_pct", "budget")
 
 
-def _num(v, dp: int, down: bool = False):
+def _num(v, dp: int, down: bool = False, ceil: bool = False):
     """Decimal -> số JSON với dp chữ số. down=True: làm tròn XUỐNG (về phía an toàn)
     cho biên/ngân sách; mặc định làm tròn half-up (lỗ, margin, ...)."""
     if v is None:
         return None
     q = Decimal(1).scaleb(-dp)
-    return float(v.quantize(q, rounding=ROUND_FLOOR if down else ROUND_HALF_UP))
+    return float(v.quantize(q, rounding=ROUND_CEILING if ceil else ROUND_FLOOR if down else ROUND_HALF_UP))
 
 
 def _fl(v) -> Decimal:
@@ -394,17 +398,25 @@ def _run_plan(a) -> int:
             _emit(_envelope(key, True, codes.OK, msg, [], payload),
                   f"SL: {o['sl_mt5']} (đệm {o['offset']} = max(spread {o['spread']}, {mult} x ATR {o['atr_h1']}))", js)
             return 0
-        open_risk, open_src = a.open_risk, "flag"
+        open_risk, open_src, open_basis = a.open_risk, "flag", "nhập tay (--open-risk)"
         if open_risk is None:
-            open_risk, open_src = Decimal(0), "none"
-            if pf_mod.exists():  # US-11: mặc định lấy rủi ro mở từ danh mục
-                orisk = pf_mod.open_risk_usd(pf_mod.list_positions())
+            open_risk, open_src, open_basis = Decimal(0), "none", "không có danh mục"
+            if pf_mod.exists():  # US-11: mặc định lấy rủi ro mở từ danh mục, tính từ GIÁ HIỆN TẠI (định nghĩa của risk.py)
+                pcfg = load_config()
+                opens = pf_mod.list_positions()
+                orisk = pf_mod.open_risk_usd(opens, pcfg, _fetch_prices(opens, pcfg))
+                open_basis = orisk["basis"]
+                bad = None
                 if orisk["unlimited"]:
-                    msg = (f"Danh mục có lệnh không SL (id {', '.join(map(str, orisk['no_sl_ids']))}): rủi ro mở không "
+                    bad = (codes.NO_SL, f"Danh mục có lệnh không SL (id {', '.join(map(str, orisk['no_sl_ids']))}): rủi ro mở không "
                            "giới hạn, không tính được lot. Đặt SL/đóng lệnh đó, hoặc tự nhập --open-risk.")
-                    j = _envelope(key, False, codes.NO_SL, msg, [codes.NO_SL], None)
-                    j["open_risk_source"] = "portfolio"
-                    print(json.dumps(j, ensure_ascii=False, indent=2) if js else f"TỪ CHỐI [NO_SL]: {msg}\n" + DISCLAIMER)
+                elif orisk["unknown_ids"]:
+                    bad = (codes.OPEN_RISK_UNKNOWN, f"Không có giá hiện tại (TradingView) của lệnh id {', '.join(map(str, orisk['unknown_ids']))}: "
+                           "không tính được rủi ro mở, không đoán. Hãy tự nhập --open-risk bằng tay.")
+                if bad:
+                    j = _envelope(key, False, bad[0], bad[1], [bad[0]], None)
+                    j.update(open_risk_source="portfolio", open_risk_usd=None, open_risk_basis=open_basis)
+                    print(json.dumps(j, ensure_ascii=False, indent=2) if js else f"TỪ CHỐI [{bad[0]}]: {bad[1]}\n" + DISCLAIMER)
                     return 2
                 open_risk, open_src = orisk["usd"], "portfolio"
         res = plan_mod.plan(a.symbol, a.side, a.entry, a.sl, a.tp, a.tv_price, a.xm_price, a.equity,
@@ -446,6 +458,8 @@ def _run_plan(a) -> int:
     j = _envelope(key, res.ok, res.reason_code, res.message, res.warnings, payload)
     j["strategy"] = strat.public()
     j["open_risk_source"] = open_src
+    j["open_risk_usd"] = float(open_risk.quantize(Decimal("0.01"), rounding=ROUND_CEILING))  # làm tròn LÊN: không đánh giá thấp
+    j["open_risk_basis"] = open_basis
     if res.extra:
         j["rr"] = {"rr": float(res.extra["rr"].quantize(Decimal("0.0001"), rounding=ROUND_FLOOR)),
                    "rr_display": res.extra["rr_display"]}
@@ -456,8 +470,23 @@ def _run_plan(a) -> int:
     if js:
         print(json.dumps(j, ensure_ascii=False, indent=2))
     else:
-        print(plan_mod.to_text(res) + _strategy_line(strat) + "\n" + DISCLAIMER)
+        risk_line = (f"\nRủi ro mở đã dùng để tính lot: {vn(open_risk.quantize(Decimal('0.01'), rounding=ROUND_CEILING))} USD "
+                     f"(nguồn: {open_src}; cơ sở: {open_basis}).")
+        print(plan_mod.to_text(res) + risk_line + _strategy_line(strat) + "\n" + DISCLAIMER)
     return 0 if res.ok else 2
+
+
+def _fetch_prices(opens, cfg) -> dict:
+    """{mã: {"price", "atr_h1", "delayed"} | None} từ `tv` (TradingView), mỗi mã một lần; lỗi một mã -> None (NO_DATA)."""
+    prices = {}
+    for sym in dict.fromkeys(q["symbol"] for q in opens):
+        try:
+            r = tv_mod.analyze(cfg.instruments[sym])
+        except tv_mod.UnsupportedExchange:
+            r = None
+        prices[sym] = ({"price": r.data["price"], "atr_h1": r.data["atr_h1"], "delayed": codes.DATA_DELAYED in r.warnings}
+                       if r is not None and r.ok else None)
+    return prices
 
 
 def _pos_json(q: dict) -> dict:
@@ -486,6 +515,17 @@ def _run_pos(a) -> int:
             msg = f"Đã ghi đóng lệnh id {q['id']} tại {q['close_price']}: kết quả ước tính {vn(q['result_usd'])} USD (chưa gồm phí/swap)."
             _emit(_envelope(key, True, codes.OK, msg, [], {"position": _pos_json(q)}), msg, js)
             return 0
+        if a.cmd == "pos-sl":
+            cfg = load_config()
+            q0 = next((q for q in pf_mod.list_positions() if q["id"] == a.id), None)
+            pr = _fetch_prices([q0], cfg).get(q0["symbol"]) if q0 else None
+            q = pf_mod.move_sl(a.id, a.sl, price=pr["price"] if pr else None, now=a.now, config=cfg)
+            warns = [] if pr else [codes.NO_DATA]
+            msg = f"Đã dời SL lệnh id {q['id']}: {q['sl_history'][-1]['from'] or 'không có'} -> {q['sl']} (bạn tự dời trên trang thi)."
+            if warns:
+                msg += " Không có giá TradingView nên không kiểm được SL đúng phía giá hiện tại (NO_DATA): tự kiểm."
+            _emit(_envelope(key, True, codes.OK, msg, warns, {"position": _pos_json(q)}), msg, js)
+            return 0
         return _pos_list(a, key)
     except pf_mod.PortfolioError as e:
         return _fail(e.code, e.message, js, key, 1 if e.code in (codes.BAD_INPUT, codes.CONFIG_ERROR) else 2)
@@ -498,17 +538,12 @@ def _pos_list(a, key: str) -> int:
     cfg = load_config()
     allp = pf_mod.list_positions(include_closed=a.all)
     opens = [q for q in allp if q["closed_utc"] is None]
-    prices, warns = {}, []
-    for sym in dict.fromkeys(q["symbol"] for q in opens):  # mỗi mã một lần gọi tv; lỗi một mã không ảnh hưởng mã khác
-        r = tv_mod.analyze(cfg.instruments[sym])
-        if r.ok:
-            prices[sym] = {"price": r.data["price"], "atr_h1": r.data["atr_h1"]}
-            if codes.DATA_DELAYED in r.warnings and codes.DATA_DELAYED not in warns:
-                warns.append(codes.DATA_DELAYED)
-        else:
-            prices[sym] = None
+    prices = _fetch_prices(opens, cfg)  # mỗi mã một lần gọi tv; lỗi một mã không ảnh hưởng mã khác
+    warns = [codes.DATA_DELAYED] if any(v and v["delayed"] for v in prices.values()) else []
     marks = {m["id"]: m for m in pf_mod.mark(opens, prices, cfg)}
-    risk = pf_mod.open_risk_usd(opens, cfg)
+    risk = pf_mod.open_risk_usd(opens, cfg, prices)
+    if risk["unknown_ids"]:
+        warns.append(codes.OPEN_RISK_UNKNOWN)
     if risk["unlimited"]:
         warns.append(codes.NO_SL)
     if any(m["reason_code"] == codes.NO_DATA for m in marks.values()):
@@ -523,12 +558,12 @@ def _pos_list(a, key: str) -> int:
                           "floating_usd": _num(m["floating_usd"], 2), "atr_h1": _num(m["atr_h1"], dg + 1),
                           "sl_distance_atr": _num(m["sl_distance_atr"], 2), "tp_distance_atr": _num(m["tp_distance_atr"], 2),
                           "reason_code": m["reason_code"]}
-            it["risk_at_sl_usd"] = _num(risk["per_position"].get(q["id"]), 2)
+            it["risk_at_sl_usd"] = _num(risk["per_position"].get(q["id"]), 2, ceil=True)
         items.append(it)
     known = [m["floating_usd"] for m in marks.values() if m["floating_usd"] is not None]
     payload = {"positions": items, "open_count": len(opens), "price_source": pf_mod.PRICE_SOURCE,
-               "open_risk_usd": _num(risk["usd"], 2), "open_risk_unlimited": risk["unlimited"],
-               "no_sl_ids": risk["no_sl_ids"], "open_risk_basis": risk["basis"],
+               "open_risk_usd": _num(risk["usd"], 2, ceil=True), "open_risk_unlimited": risk["unlimited"],
+               "no_sl_ids": risk["no_sl_ids"], "open_risk_unknown_ids": risk["unknown_ids"], "open_risk_basis": risk["basis"],
                "floating_total_usd": _num(sum(known, Decimal(0)), 2) if known else None,
                "floating_complete": len(known) == len(marks)}
     msg = f"{len(opens)} lệnh đang mở."
@@ -544,7 +579,8 @@ def _pos_list(a, key: str) -> int:
             d = lambda v: "-" if v is None else f"{vn(v)} ATR"
             L.append(f"{head} · thả nổi ước tính {fl} (giá TradingView {m['price'] if m['price'] is not None else '-'}, "
                      f"không phải giá XM) · tới SL {d(m['sl_distance_atr'])} · tới TP {d(m['tp_distance_atr'])}")
-        L.append(f"Rủi ro mở nếu mọi SL chạm: {vn(risk['usd'])} USD (từ giá vào, gồm spread)"
+        L.append(f"Rủi ro mở nếu mọi SL chạm: {vn(risk['usd'].quantize(Decimal('0.01'), rounding=ROUND_CEILING))} USD ({risk['basis']})"
+                 + (f" · THIẾU giá hiện tại của lệnh id {', '.join(map(str, risk['unknown_ids']))} (OPEN_RISK_UNKNOWN): số này chưa đủ tin" if risk["unknown_ids"] else "")
                  + (f" + KHÔNG GIỚI HẠN do lệnh không SL id {', '.join(map(str, risk['no_sl_ids']))} (NO_SL)" if risk["unlimited"] else ""))
         if payload["floating_total_usd"] is not None:
             L.append(f"Tổng thả nổi ước tính: {vn(payload['floating_total_usd'])} USD" + ("" if payload["floating_complete"] else " (thiếu mã NO_DATA)"))
@@ -687,14 +723,14 @@ def main(argv=None) -> int:
     try:
         a = build_parser().parse_args(args)
     except ArgError as e:
-        key = (args[0].replace("-", "_") if args and (args[0] in NEW_CMDS or args[0] in ("backtest", "scan", "walkforward", "pos-open", "pos-close", "pos-list")) else
+        key = (args[0].replace("-", "_") if args and (args[0] in NEW_CMDS or args[0] in ("backtest", "scan", "walkforward", "pos-open", "pos-close", "pos-sl", "pos-list")) else
                PLAN_CMDS.get(args[0], "risk") if args else "risk")
         return _fail(codes.BAD_INPUT, f"Tham số không hợp lệ: {e}", want_json, key)
     if a.cmd in NEW_CMDS:
         return _run_new(a)
     if a.cmd in PLAN_CMDS:
         return _run_plan(a)
-    if a.cmd in ("pos-open", "pos-close", "pos-list"):
+    if a.cmd in ("pos-open", "pos-close", "pos-sl", "pos-list"):
         return _run_pos(a)
     if a.cmd == "backtest":
         return _run_backtest(a)

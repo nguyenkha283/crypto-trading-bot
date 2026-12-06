@@ -136,6 +136,7 @@ Danh mục là do **người dùng tự ghi tay** sau khi tự đặt lệnh tr�
 - "ghi lệnh": cần mã, hướng, lot, giá vào thực tế, SL (TP, ghi chú tùy chọn); thiếu thì hỏi một câu.
   `uv run python -m app.cli pos-open --symbol <MÃ> --side <buy|sell> --lot <lot> --entry <vào> --sl <SL> [--tp <TP>] [--note <...>] --json`
 - "đóng lệnh": cần id và giá đóng thực tế. `uv run python -m app.cli pos-close --id <id> --price <giá> --json`
+- "dời SL" / "kéo SL": `uv run python -m app.cli pos-sl --id <id> --sl <SL mới> --json` (SL phía lãi của giá vào được phép; có giá TradingView thì SL phải đúng phía giá đó).
 - "danh mục": `uv run python -m app.cli pos-list --json` (thêm `--all` nếu muốn cả lệnh đã đóng).
 
 Đọc `pos_list`: `positions[].mark.floating_usd` là lãi/lỗ thả nổi **ước tính theo giá TradingView, không phải giá XM** (ghi rõ điều này
@@ -144,6 +145,7 @@ tổng USD mất nếu mọi SL chạm (tính từ giá vào, gồm spread). `NO
 cảnh báo rõ và nhắc người dùng tự đặt SL trên trang thi; không đưa tổng rủi ro như thể đã đủ.
 Lỗi `BAD_INPUT` / `SPEC_UNVERIFIED` / `POSITION_NOT_FOUND` / `CONFIG_ERROR`: đưa nguyên lý do CLI trả. `CONFIG_ERROR` (tệp hỏng) thì không tự sửa/xóa tệp.
 Khi có danh mục, `plan` tự lấy `--open-risk` từ danh mục (`open_risk_source` = `portfolio`); `--open-risk` gõ tay thì ghi đè (`flag`).
+`plan` tự lấy giá hiện tại (TradingView) của mọi lệnh mở; thiếu giá thì trả `OPEN_RISK_UNKNOWN` (bảo người dùng tự nhập `--open-risk`). JSON `plan` có `open_risk_usd`, `open_risk_basis`, `open_risk_source`: nêu ra khi trình bày lot.
 `plan` trả `NO_SL` nghĩa là danh mục có lệnh không SL: không có kế hoạch cho đến khi người dùng xử lý lệnh đó.
 
 ## Chống bịa số (bắt buộc)

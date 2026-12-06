@@ -35,6 +35,8 @@ Hỏi kế hoạch: "kế hoạch GOLD, equity 1040, đỉnh 1060, giá XM 3575.
 loại lệnh, vào/SL/TP và lot (gõ y nguyên vào trang thi), R:R, lỗ nếu dính SL, biên còn lại và hạn hiệu lực giờ VN và giờ máy chủ XM.
 Bot chỉ gợi ý; bạn tự đặt lệnh trên trang thi.
 
+Danh mục lệnh ghi tay (US-11): `pos-open`, `pos-close`, `pos-sl` (dời SL), `pos-list`; tệp `data/portfolio.json` (đổi bằng `XMBOT_PORTFOLIO`). Lệnh `risk` KHÔNG đọc danh mục: bạn tự truyền `--open-risk`; chỉ `plan` tự lấy rủi ro mở từ danh mục (tính từ giá hiện tại TradingView; thiếu giá thì từ chối `OPEN_RISK_UNKNOWN`). Tệp không có khóa (một người dùng, một tiến trình mỗi lần; ghi nguyên tử).
+
 ## Nhiều mã và `scan` (Phase 2, US-01)
 
 `uv run python -m app.cli scan [--symbols A,B] [--top 5] [--json]` quét danh sách mã, xếp hạng cơ hội MUA/BÁN theo quy tắc viết sẵn

@@ -203,15 +203,15 @@ def test_cli_pos_list_fake_prices(pfile, monkeypatch, capsys):
     assert cli.main(["pos-list", "--json"]) == 0
     j = json.loads(capsys.readouterr().out)
     p = j["pos_list"]
-    assert j["ok"] and set(j["warnings"]) == {"NO_SL", "NO_DATA"}
+    assert j["ok"] and set(j["warnings"]) == {"NO_SL", "NO_DATA", "OPEN_RISK_UNKNOWN"}
     assert p["open_count"] == 3 and p["open_risk_unlimited"] and p["no_sl_ids"] == [3]
     assert "TradingView" in p["price_source"] and len(p["positions"]) == 3
     m = {x["id"]: x["mark"] for x in p["positions"]}
     assert m[1]["floating_usd"] == 22.0 and m[2]["floating_usd"] is None and m[2]["reason_code"] == "NO_DATA"
     assert m[3]["floating_usd"] == 5.5 and m[3]["sl_distance_atr"] is None
-    exp = D("0.044") * calc_lot("GOLD", 1000, 1000, 2650.5, 2640).loss_per_lot + \
+    exp = D("0.044") * calc_lot("GOLD", 1000, 1000, 2655.5, 2640).loss_per_lot + \
         D("0.01") * calc_lot("EURUSD", 1000, 1000, 1.1, 1.102).loss_per_lot
-    assert p["open_risk_usd"] == float(round(exp, 2))
+    assert p["open_risk_usd"] == float(exp.quantize(D("0.01"), rounding="ROUND_CEILING")) and p["open_risk_unknown_ids"] == [2]
     assert p["floating_total_usd"] == 27.5 and p["floating_complete"] is False
     assert cli.main(["pos-list", "--all"]) == 0
     out = capsys.readouterr().out
@@ -220,35 +220,89 @@ def test_cli_pos_list_fake_prices(pfile, monkeypatch, capsys):
     assert len(json.loads(capsys.readouterr().out)["pos_list"]["positions"]) == 4
 
 
-# ---------- plan + open_risk_source ----------
+# ---------- plan + open_risk (giá hiện tại, tv giả, không mạng) ----------
 
 BASE = ["plan", "--symbol", "GOLD", "--side", "buy", "--entry", "3575.3", "--sl", "3565", "--tp", "3597",
         "--tv-price", "3575.0", "--xm-price", "3575.4", "--equity", "1040", "--peak", "1060",
         "--now", "2026-11-28T23:40:00+07:00", "--no-news-check"]
 
 
+def jmain(argv, capsys):
+    code = cli.main(argv + ["--json"])
+    return code, json.loads(capsys.readouterr().out)
+
+
+@pytest.fixture
+def env(pfile, monkeypatch):
+    monkeypatch.setenv(pf.ENV_VAR, str(pfile))
+    return pfile
+
+
 def test_plan_without_file_unchanged(pfile):
     code, j, _ = run(BASE, pfile)
     assert code == 0 and j["open_risk_source"] == "none" and j["plan"]["lot_mt5"] == "0.044"
+    assert j["open_risk_usd"] == 0 and j["open_risk_basis"]
     assert not pfile.exists()
 
 
-def test_plan_open_risk_from_portfolio_and_flag_override(pfile):
-    pf.open_position("GOLD", "buy", "0.01", "2650.5", "2640", None, p=pfile)
-    code, j, _ = run(BASE, pfile)
-    code0, j0, _ = run(BASE + ["--open-risk", "0"], pfile)
-    assert j["open_risk_source"] == "portfolio" and j0["open_risk_source"] == "flag"
-    assert j0["plan"]["lot_mt5"] == "0.044"
-    risk = pf.open_risk_usd(pf.list_positions(p=pfile))["usd"]
-    _, jf, _ = run(BASE + ["--open-risk", str(risk)], pfile)
-    assert j["plan"] == jf["plan"] and j["plan"]["lot"] < j0["plan"]["lot"]
+def test_plan_uses_current_price_basis(env, monkeypatch, capsys):
+    pf.open_position("GOLD", "buy", "0.01", "2650.5", "2640")
+    monkeypatch.setattr(tv_mod, "analyze", _fake_tv({"GOLD": (2650.5, 5.0)}))
+    code, j = jmain(BASE, capsys)
+    entry_risk = D("0.01") * calc_lot("GOLD", 1000, 1000, 2650.5, 2640).loss_per_lot
+    assert code == 0 and j["open_risk_source"] == "portfolio" and "giá hiện tại" in j["open_risk_basis"]
+    assert j["open_risk_usd"] == float(entry_risk.quantize(D("0.01"), rounding="ROUND_CEILING"))
+    _, jf = jmain(BASE + ["--open-risk", str(entry_risk)], capsys)
+    assert j["plan"] == jf["plan"] and jf["open_risk_source"] == "flag" and jf["open_risk_usd"] > 0
+    # đang lãi, SL chưa dời: rủi ro thật tính từ giá hiện tại, lớn hơn cơ sở giá vào -> lot nhỏ hơn
+    monkeypatch.setattr(tv_mod, "analyze", _fake_tv({"GOLD": (2660.0, 5.0)}))
+    code, jp = jmain(BASE, capsys)
+    cur_risk = D("0.01") * calc_lot("GOLD", 1000, 1000, 2660, 2640).loss_per_lot
+    assert cur_risk > entry_risk
+    assert jp["open_risk_usd"] == float(cur_risk.quantize(D("0.01"), rounding="ROUND_CEILING"))
+    assert jp["plan"]["lot"] < j["plan"]["lot"]
 
 
-def test_plan_no_sl_refused_unless_flag(pfile):
-    pf.open_position("GOLD", "buy", "0.01", "2650", None, p=pfile)
-    code, j, _ = run(BASE, pfile)
+def test_plan_text_shows_open_risk(env, monkeypatch, capsys):
+    pf.open_position("GOLD", "buy", "0.01", "2650.5", "2640")
+    monkeypatch.setattr(tv_mod, "analyze", _fake_tv({"GOLD": (2650.5, 5.0)}))
+    assert cli.main(BASE) == 0
+    out = capsys.readouterr().out
+    assert "Rủi ro mở đã dùng" in out and "nguồn: portfolio" in out and "cơ sở:" in out
+
+
+def test_plan_trailing_sl_profit_side(env, monkeypatch, capsys):
+    pf.open_position("GOLD", "buy", "0.01", "2650", "2640")
+    pf.move_sl(1, "2655")  # SL phía lãi của giá vào
+    q = pf.list_positions()[0]
+    assert q["sl"] == "2655" and q["sl_history"][0]["from"] == "2640" and q["sl_history"][0]["to"] == "2655"
+    r0 = pf.open_risk_usd([q])
+    assert r0["usd"] == 0  # cơ sở giá vào sàn 0
+    r1 = pf.open_risk_usd([q], prices={"GOLD": {"price": 2662}})
+    assert r1["usd"] == D("0.01") * calc_lot("GOLD", 1000, 1000, 2662, 2655).loss_per_lot > 0
+    r2 = pf.open_risk_usd([q], prices={"GOLD": {"price": 2650}})  # giá đã dưới SL: sàn 0
+    assert r2["usd"] == 0 and r2["unknown_ids"] == []
+
+
+def test_plan_unknown_price_refused_but_flag_skips_tv(env, monkeypatch, capsys):
+    pf.open_position("GOLD", "buy", "0.01", "2650.5", "2640")
+    monkeypatch.setattr(tv_mod, "analyze", _fake_tv({}))
+    code, j = jmain(BASE, capsys)
+    assert code == 2 and j["reason_code"] == "OPEN_RISK_UNKNOWN" and j["plan"] is None and "--open-risk" in j["message"]
+
+    def boom(*a, **k):
+        raise AssertionError("không được gọi tv khi có --open-risk")
+    monkeypatch.setattr(tv_mod, "analyze", boom)
+    code, j = jmain(BASE + ["--open-risk", "5"], capsys)
+    assert code == 0 and j["open_risk_source"] == "flag" and j["open_risk_usd"] == 5
+
+
+def test_plan_no_sl_refused_unless_flag(env, monkeypatch, capsys):
+    pf.open_position("GOLD", "buy", "0.01", "2650", None)
+    monkeypatch.setattr(tv_mod, "analyze", _fake_tv({"GOLD": (2650.5, 5.0)}))
+    code, j = jmain(BASE, capsys)
     assert code == 2 and j["reason_code"] == "NO_SL" and j["plan"] is None and j["open_risk_source"] == "portfolio"
-    code, j, _ = run(BASE + ["--open-risk", "5"], pfile)
+    code, j = jmain(BASE + ["--open-risk", "5"], capsys)
     assert code == 0 and j["open_risk_source"] == "flag"
 
 
@@ -259,3 +313,50 @@ def test_plan_corrupt_portfolio(pfile):
     assert code == 1 and j["reason_code"] == "CONFIG_ERROR" and pfile.read_text(encoding="utf-8") == "xx"
     code, j, _ = run(BASE + ["--open-risk", "0"], pfile)  # cờ tay ghi đè: không đọc danh mục
     assert code == 0 and j["open_risk_source"] == "flag"
+
+
+def test_unknown_symbol_in_file_is_config_error(env, monkeypatch, capsys):
+    pf.open_position("GOLD", "buy", "0.01", "2650", "2640")
+    raw = json.loads(env.read_text(encoding="utf-8"))
+    raw["positions"][0]["symbol"] = "ZZZ"
+    text = json.dumps(raw)
+    env.write_text(text, encoding="utf-8")
+    monkeypatch.setattr(tv_mod, "analyze", _fake_tv({}))
+    for argv in (["pos-list"], BASE, ["pos-sl", "--id", "1", "--sl", "2641"]):
+        code, j = jmain(argv, capsys)
+        assert code == 1 and j["reason_code"] == "CONFIG_ERROR" and "ZZZ" in j["message"]
+    assert env.read_text(encoding="utf-8") == text
+
+
+# ---------- pos-sl ----------
+
+def test_move_sl_rules(pfile):
+    pf.open_position("GOLD", "buy", "0.01", "2650", None, p=pfile)   # đang không SL: đặt SL được
+    q = pf.move_sl(1, "2640", p=pfile)
+    assert q["sl"] == "2640" and q["sl_history"][-1]["from"] is None
+    q = pf.move_sl(1, "2652", price="2660", p=pfile)               # phía lãi của giá vào, đúng phía giá hiện tại
+    assert [h["to"] for h in q["sl_history"]] == ["2640", "2652"] and q["sl_history"][-1]["from"] == "2640"
+    assert err(pf.move_sl, 1, "2661", price="2660", p=pfile) == codes.BAD_INPUT   # SL trên giá hiện tại (lệnh mua)
+    pf.open_position("GOLD", "sell", "0.01", "2650", "2660", p=pfile)
+    assert err(pf.move_sl, 2, "2649", price="2650", p=pfile) == codes.BAD_INPUT
+    assert pf.move_sl(2, "2645", price="2640", p=pfile)["sl"] == "2645"
+    assert err(pf.move_sl, 9, "1", p=pfile) == codes.POSITION_NOT_FOUND
+    pf.close_position(1, "2655", p=pfile)
+    assert err(pf.move_sl, 1, "2640", p=pfile) == codes.POSITION_NOT_FOUND
+    assert err(pf.move_sl, 2, "-1", p=pfile) == codes.BAD_INPUT
+    assert pf.list_positions(p=pfile)[0]["sl_history"][0]["to"] == "2645"
+
+
+def test_cli_pos_sl(env, monkeypatch, capsys):
+    pf.open_position("GOLD", "buy", "0.01", "2650", "2640")
+    monkeypatch.setattr(tv_mod, "analyze", _fake_tv({"GOLD": (2660.0, 5.0)}))
+    code, j = jmain(["pos-sl", "--id", "1", "--sl", "2652"], capsys)
+    assert code == 0 and j["warnings"] == [] and j["pos_sl"]["position"]["sl"] == 2652.0
+    code, j = jmain(["pos-sl", "--id", "1", "--sl", "2670"], capsys)
+    assert code == 1 and j["reason_code"] == "BAD_INPUT"
+    monkeypatch.setattr(tv_mod, "analyze", _fake_tv({}))  # không có giá: cảnh báo, vẫn dời
+    code, j = jmain(["pos-sl", "--id", "1", "--sl", "2655"], capsys)
+    assert code == 0 and j["warnings"] == ["NO_DATA"]
+    code, j = jmain(["pos-sl", "--id", "7", "--sl", "2655"], capsys)
+    assert code == 2 and j["reason_code"] == "POSITION_NOT_FOUND"
+    assert [h["to"] for h in pf.list_positions()[0]["sl_history"]] == ["2652", "2655"]
