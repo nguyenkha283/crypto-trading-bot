@@ -11,6 +11,7 @@ WorkingDirectory=/home/ubuntu/crypto-trading-bot
 EnvironmentFile=/home/ubuntu/crypto-trading-bot/.env
 ExecStart=/home/ubuntu/.local/bin/uv run --with-requirements requirements.txt python -m app.telegram_bot
 Restart=on-failure
+RestartPreventExitStatus=1
 RestartSec=10
 # Han che quyen: bot khong can root, khong mo cong
 NoNewPrivileges=true

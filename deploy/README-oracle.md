@@ -17,9 +17,9 @@ Không dùng LLM, không API trả phí. Bot chỉ gợi ý; bạn tự đặt l
 ## 2. Lấy chat_id của bạn
 
 1. Mở bot vừa tạo trong Telegram và gửi một tin bất kỳ (vd. `hi`).
-2. Trên máy bạn, mở trình duyệt vào (thay `<TOKEN>`): `https://api.telegram.org/bot<TOKEN>/getUpdates`
-3. Tìm `"chat":{"id":123456789,...}`. Số đó là `TELEGRAM_CHAT_ID`.
-   (Cách khác: nhắn `@userinfobot`, nó trả về id của bạn.)
+2. Cách nên dùng: nhắn `@userinfobot` trong Telegram, nó trả về `Id: 123456789`. Số đó là `TELEGRAM_CHAT_ID`.
+3. Cách khác (không khuyến nghị): mở `https://api.telegram.org/bot<TOKEN>/getUpdates` và tìm `"chat":{"id":...}`.
+   Cảnh báo: cách này đưa token vào lịch sử trình duyệt; xong nên xóa lịch sử hoặc `/revoke` token.
 4. Bot chỉ trả lời đúng chat_id này; tin từ chat khác bị bỏ qua.
 
 ## 3. Tạo VM Oracle Always Free (Ubuntu)
@@ -60,9 +60,10 @@ Quyết định công khai hay riêng tư là của bạn. Repo không chứa kh
 
 ```bash
 cd ~/crypto-trading-bot
-cp .env.example .env
-nano .env        # điền TELEGRAM_BOT_TOKEN=... và TELEGRAM_CHAT_ID=...
-chmod 600 .env   # chỉ user của bạn đọc được
+install -m 600 /dev/null .env   # tạo .env rỗng, chỉ user của bạn đọc được, TRƯỚC khi điền khóa
+cat .env.example > .env
+nano .env        # điền TELEGRAM_BOT_TOKEN=... và TELEGRAM_CHAT_ID=... (số, vd. 123456789)
+chmod 600 .env   # chắc chắn quyền vẫn là 600
 ```
 
 ## 7. Chạy `check_sources.py` TRƯỚC khi cài dịch vụ

@@ -447,3 +447,46 @@ def test_bot_module_has_no_shell_or_subprocess():
     src = (Path(tb.__file__)).read_text(encoding="utf-8")
     for w in ("subprocess", "os.system", "shell=True", "http.server", "socketserver", "setWebhook"):
         assert w not in src
+
+
+# ---------------------------------------------------------------- vòng đánh giá: at-most-once, bản tin sáng, chat_id
+def test_command_runs_once_when_send_fails_and_queue_continues(tmp_path):
+    runs = []
+    ft, bot = make(tmp_path, runner=lambda argv: (runs.append(argv), (0, "ok"))[1])
+    ft.updates.append({"update_id": 1, "message": {"chat": {"id": int(CHAT)}, "text": "/open GOLD buy 0.1 2650"}})
+    ft.msg(2, "/help")
+    ft.fail = [None, OSError("send1"), OSError("send2")]   # getUpdates ok, rồi hai lần gửi lỗi
+    for _ in range(3):
+        bot.poll_once()
+    assert [a[0] for a in runs] == ["pos-open"]             # chạy đúng một lần
+    assert bot.state["offset"] == 3 and ft.sent == []
+    ft.msg(3, "/help")
+    bot.poll_once()
+    assert len(ft.sent) == 1 and "Lệnh:" in ft.sent[0]["text"]   # hàng đợi vẫn chạy tiếp
+
+
+def test_morning_attempt_marker_limits_retries(tmp_path):
+    runs = []
+    ft, bot = make(tmp_path, runner=lambda argv: (runs.append(argv), (0, "S"))[1], open_symbols=lambda: [],
+                   calendar_loader=lambda: Cal)
+    ft.fail = [OSError("x")] * 5
+    with pytest.raises(tb.TelegramError):
+        bot.tick(WED_VN_0730)
+    assert len(runs) == 1 and "last_morning" not in bot.state
+    bot.tick(WED_VN_0730 + timedelta_min(1))               # chưa đủ 10 phút: không chạy lại scan
+    assert len(runs) == 1
+    with pytest.raises(tb.TelegramError):
+        bot.tick(WED_VN_0730 + timedelta_min(11))          # thử lại lần 2 (gửi vẫn lỗi)
+    assert len(runs) == 2
+    bot.tick(WED_VN_0730 + timedelta_min(30))              # hết lượt
+    assert len(runs) == 2
+
+
+@pytest.mark.parametrize("bad", ["@mybot", "12ab", "1.5", "abc"])
+def test_invalid_chat_id_exits_1(monkeypatch, capsys, tmp_path, bad):
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", TOKEN)
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", bad)
+    monkeypatch.setattr(tb, "ROOT", tmp_path)
+    assert tb.main([]) == 1
+    err = capsys.readouterr().err
+    assert "TELEGRAM_CHAT_ID" in err and "số nguyên" in err and TOKEN not in err

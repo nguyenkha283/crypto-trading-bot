@@ -250,7 +250,10 @@ def load_state(path: Path) -> dict:
 def save_state(path: Path, state: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(json.dumps(state, ensure_ascii=False, indent=1))
+        f.flush()
+        os.fsync(f.fileno())
     os.replace(tmp, path)
 
 
@@ -272,9 +275,9 @@ class Bot:
     def poll_once(self) -> int:
         updates = self.api.get_updates(int(self.state.get("offset", 0)))
         for u in updates:
-            self.process(u)
             self.state["offset"] = int(u["update_id"]) + 1
-            self._save()
+            self._save()          # lưu offset TRƯỚC khi chạy lệnh: mỗi lệnh chạy tối đa một lần
+            self.process(u)
         return len(updates)
 
     def process(self, u: dict) -> None:
@@ -293,7 +296,10 @@ class Bot:
         except Exception as e:  # lỗi trong hàm CLI không được làm chết vòng lặp, cũng không bịa số
             log.error("Lỗi xử lý lệnh: %s", type(e).__name__)
             reply = "Lỗi nội bộ khi xử lý lệnh; không có kết quả. Không đưa số."
-        self.api.send(self.chat_id, reply)
+        try:
+            self.api.send(self.chat_id, reply)
+        except Exception as e:  # gửi lỗi: ghi log (đã che token), không chạy lại lệnh
+            log.error("Gửi trả lời thất bại (%s): %s", type(e).__name__, redact(e, self.api.token))
 
     # --- lịch định kỳ
     def _symbols_open(self) -> List[str]:
@@ -349,6 +355,15 @@ class Bot:
         start = vn.replace(hour=MORNING[0], minute=MORNING[1], second=0, microsecond=0)
         if vn.weekday() > 4 or self.state.get("last_morning") == day or not (start <= vn < start + timedelta(hours=MORNING_WINDOW_H)):
             return
+        att = self.state.get("morning_attempt") or {}
+        if att.get("day") == day:
+            if att.get("n", 0) >= 2 or now < datetime.fromisoformat(att["at"]) + timedelta(minutes=10):
+                return        # đã thử; chỉ thử lại tối đa 1 lần sau 10 phút
+            n = att["n"] + 1
+        else:
+            n = 1
+        self.state["morning_attempt"] = {"day": day, "n": n, "at": now.isoformat()}
+        self._save()          # đánh dấu đã thử TRƯỚC khi chạy scan/gửi
         parts = ["Bản tin sáng\n== Quét top 5 ==\n" + self.runner(["scan", "--top", "5"])[1], self._high_news(now)]
         self.api.send(self.chat_id, "\n\n".join(parts))
         self.state["last_morning"] = day
@@ -388,6 +403,9 @@ class Bot:
 def main(argv=None) -> int:
     load_dotenv(ROOT / ".env")
     token, chat = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip(), os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+    if chat and not re.fullmatch(r"-?\d+", chat):
+        print("Lỗi: TELEGRAM_CHAT_ID phải là số nguyên (vd. 123456789 hoặc -100123456789), không phải tên/@username. Bot không chạy.", file=sys.stderr)
+        return 1
     if not token or not chat:
         miss = [n for n, v in (("TELEGRAM_BOT_TOKEN", token), ("TELEGRAM_CHAT_ID", chat)) if not v]
         print(f"Lỗi: thiếu {', '.join(miss)} trong môi trường hoặc tệp .env (xem .env.example). Bot không chạy.", file=sys.stderr)
