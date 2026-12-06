@@ -21,4 +21,21 @@ Bối cảnh tin tức (chỉ để tham khảo)
 Tin chỉ là bối cảnh, không đổi kết luận, mức giá, lot hay quyết định từ chối.
 ```
 
-Việc còn lại: chạy lại một lượt "EUR USD news" ở phiên Claude Code có WebSearch để có mẫu có nguồn thật.
+
+## Chạy thật ở phiên điều phối (có WebSearch), 06/12/2026 (Chủ nhật)
+
+Một lượt WebSearch standard, truy vấn "EUR USD news euro dollar December 2026". Kết quả trả về 20 liên kết; áp quy tắc của mục:
+- Đa số bài là tháng 12/2025 hoặc tháng 1/2026 (ngày nằm trong đường dẫn FXStreet) → **bỏ** (không trong 24 giờ).
+- Bài gần nhất có ngày rõ là của tradingnews.com, đăng **02/12/2026**, cách hôm nay 4 ngày → **bỏ** (ngoài 24 giờ). Bài này còn nêu số liệu giá và mục tiêu giá → kể cả trong 24 giờ cũng không được trích số.
+- Bài StoneX về bảng lương Mỹ không ghi rõ năm → **bỏ** (thiếu giờ đăng).
+- Bản tóm tắt của công cụ tìm kiếm chứa một khẳng định tự mâu thuẫn về ECB → minh chứng vì sao chỉ lấy ý có nguồn kiểm được, không lấy tóm tắt.
+
+Câu trả lời đúng khuôn cho hôm nay:
+
+```
+Bối cảnh tin tức (chỉ để tham khảo)
+Không tìm thấy tin đáng chú ý trong 24 giờ qua.
+Tin chỉ là bối cảnh, không đổi kết luận, mức giá, lot hay quyết định từ chối.
+```
+
+Nhận xét: quy tắc "đủ tên + liên kết + giờ đăng trong 24 giờ" lọc đúng các bài cũ và bài thiếu ngày. Hôm nay là Chủ nhật nên ít tin mới; ngày thường cần chạy lại để thấy mẫu có ý.
