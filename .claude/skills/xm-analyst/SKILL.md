@@ -104,7 +104,7 @@ Quy tắc chọn mức (viết sẵn, không tự nghĩ thêm):
 
 | `ok` / `reason_code` | Việc cần làm |
 |---|---|
-| `true` / `OK` hoặc `MARGIN_LIMITED` | điền khuôn kế hoạch; `warnings` có gì thì ghi cảnh báo đó (`PRICE_DEVIATION`: đã dời mức, `MARGIN_LIMITED`, `BUFFER_LOW`, `NEWS_SOON`: nêu tên tin và giờ VN từ `message`, `HOLIDAY`: thanh khoản mỏng, `NEWS_UNKNOWN`: ghi rõ "không kiểm được lịch tin", `NEWS_BLACKOUT` chỉ khi đã ghi đè) |
+| `true` / `OK` hoặc `MARGIN_LIMITED` | điền khuôn kế hoạch; `warnings` có gì thì ghi cảnh báo đó (`PRICE_DEVIATION`: đã dời mức, `MARGIN_LIMITED`, `BUFFER_LOW`, `NEWS_SOON`: nêu tên tin và giờ VN từ `message`, `HOLIDAY`: thanh khoản mỏng, `NEWS_UNKNOWN`: ghi rõ "không kiểm được lịch tin", `HISTORY_UNAVAILABLE`: ghi "không đủ dữ liệu lịch sử", `NEWS_BLACKOUT` chỉ khi đã ghi đè) |
 | `false` / `RR_TOO_LOW` | thử TP kế tiếp; hết mức thì không có kế hoạch, nêu R:R lấy từ `rr.rr_display` (cấp ngoài của JSON), không đọc từ `message` |
 | `false` / `PRICE_DEVIATION` | "dữ liệu lệch hoặc cũ, hỏi lại sau 1-2 phút", không đưa kế hoạch |
 | `false` / `BUFFER_LOW` | "biên dưới 30%, chỉ nên giảm hoặc đóng vị thế"; không đưa kế hoạch trừ khi người dùng ghi đè |
@@ -156,6 +156,7 @@ Mỗi ứng viên in đúng khuôn, số gõ lại **nguyên văn** từ JSON (`
    Lý do: <các chuỗi trong reasons>
    Backtest h4h1: kỳ vọng <backtest.expectancy_r> R, <backtest.trades> lệnh   |   chưa có (backtest null: nói "chưa chạy backtest")
    Tin sắp ra: <news_next_high: title (currency) time_vn giờ VN>   |   không có tin High trong 24 giờ tới (CHỈ khi `scan.calendar_ok` true)   |   không kiểm được lịch tin (khi `scan.calendar_ok` false hoặc `warnings` có `NEWS_UNKNOWN`: không bao giờ ghi "không có tin")
+   Thống kê quá khứ (mọi chiều): <history: n, hit_rate_pct, ci95_pct nguyên văn; "Thống kê quá khứ, không phải dự báo">   |   chưa đủ dữ liệu (history null hoặc FEW_TRADES)
    Nhãn: <chưa chứng minh có lợi thế> <cần Spec để tính lot>
 ```
 
@@ -167,6 +168,26 @@ trên app XM để mở tính lot. `scan` **không tính lot**: kết bằng g�
 `scan.candidates` rỗng: nói rõ "không có ứng viên", nêu ngắn lý do phổ biến từ `scan.excluded` (`reason_code`: `MARKET_CLOSED`, `STAND_ASIDE`,
 `NEWS_BLACKOUT`, `RR_TOO_LOW`, `NO_DATA`, `DATA_DELAYED`); không tự gợi ý mã nào khác. Đừng bao giờ coi nhãn xếp hạng là bảo đảm có lãi.
 
+## Thống kê quá khứ (khi người dùng hỏi "xác suất", "biên độ thường bao nhiêu", "lịch sử thế nào")
+
+```
+uv run python -m app.cli prob --symbol GOLD [--side buy|sell] --json
+```
+
+Đây là **thống kê quá khứ có kiểm chứng**, không phải dự báo; luôn ghi nguyên văn `prob.note`: "Thống kê quá khứ, không phải dự báo". Đọc:
+
+- `ok` false / `NO_DATA` (Yahoo không có dữ liệu): nói "không có dữ liệu lịch sử", không đưa số.
+- `prob.moves.4h` / `prob.moves.24h`: phân vị 50/80/95 của |thay đổi giá đóng cửa| và biên độ cao-thấp, đo bằng **bội số ATR H1** lúc bắt đầu
+  (`abs_close_move_atr`, `range_atr`), tỷ lệ phiên tăng `up_rate_pct`, cỡ mẫu `n` (các cửa sổ chồng lấn nhau, n không phải số quan sát độc lập).
+  Có `status` = `FEW_SAMPLES` thì nói "không đủ mẫu", không đưa số. Không tự đổi bội ATR ra giá.
+- `prob.daily_range`: trung vị / phân vị 80 của biên độ ngày UTC (60 ngày), `today_pct_of_median` = hôm nay đã đi bao nhiêu % trung vị.
+- `prob.signal.summary` (và `plan.history.summary`, `plan.history` = cùng cấu trúc cho chiều của kế hoạch): gõ lại **nguyên văn** thành dòng
+  `Thống kê quá khứ (n=…): …`. Gồm tỷ lệ chạm TP trước SL kèm khoảng Wilson 95% và kỳ vọng R ± 1 SE của quy tắc hiện hành.
+- **Cấm** diễn giải thành "xác suất thắng lệnh này", "khả năng lệnh này thắng là …%" hay bất kỳ lời hứa nào; chỉ nói "trong quá khứ, các lệnh theo quy tắc này …".
+- `status` = `FEW_TRADES` (dưới 30 lệnh) hoặc `plan.history` null / `warnings` có `HISTORY_UNAVAILABLE`: nói "không đủ dữ liệu lịch sử", không đưa tỷ lệ. `HISTORY_UNAVAILABLE`
+  chỉ là cảnh báo, kế hoạch vẫn hợp lệ; muốn có số thì chạy `prob --symbol <MÃ>` (lệnh này tải dữ liệu Yahoo và lưu đệm; `plan` chỉ đọc đệm).
+- `scan.candidates[].history` (tỷ lệ chạm TP lịch sử từ đệm backtest, mọi chiều): gõ lại như trên; null hoặc `FEW_TRADES` thì ghi "chưa đủ dữ liệu".
+
 ## Khuôn trả lời (tiếng Việt, giờ VN GMT+7)
 
 ```
@@ -175,6 +196,7 @@ Kết luận: TĂNG | GIẢM | ĐỨNG NGOÀI
 Tin sắp ra: <tin High 24 giờ tới từ `news-calendar`: tên (đồng tiền) giờ VN; hoặc "không có tin mạnh"; hoặc "không kiểm được lịch tin">
 Lý do: 2–3 gạch đầu dòng (`tv.bias` H4/H1/M15, `tv.rsi`, `tv.atr_h1`)
 Quy tắc: <strategy.name> · <strategy.edge_status>: `unproven` → "chưa chứng minh có lợi thế"; `proven_oos` → "đã qua walk-forward ngoài mẫu; thống kê quá khứ, không phải bảo đảm"
+Thống kê quá khứ (n=…): …        ← nguyên văn từ `prob` / `plan.history` (xem mục "Thống kê quá khứ"); không đủ dữ liệu thì nói không đủ
 Hỗ trợ: …, … · Kháng cự: …, …
 Sai khi: <điều kiện làm nhận định sai>
 Giá XM: … · lệch … (… spread)        ← khi người dùng đưa giá XM; nếu chưa, thay bằng một dòng hỏi giá BÁN (bid) XM hiện tại

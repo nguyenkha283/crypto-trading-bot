@@ -332,7 +332,9 @@ def read_cache(symbol: str, cache_dir=None) -> Optional[dict]:
             return None
         if b.get("mode") != CACHE_MODE or not isinstance(d["generated_utc"], str):
             return None
+        w = b.get("wins")  # US-15: số lệnh thắng (để tính tỷ lệ chạm TP); thiếu/không hợp lệ thì None
+        wins = w if isinstance(w, int) and not isinstance(w, bool) and 0 <= w <= trades else None
         return {"generated_utc": d["generated_utc"], "expectancy_r": exp, "trades": trades, "mode": b["mode"],
-                "period_from": b.get("period_from"), "period_to": b.get("period_to")}
+                "period_from": b.get("period_from"), "period_to": b.get("period_to"), "wins": wins}
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
