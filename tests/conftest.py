@@ -13,3 +13,10 @@ def _isolated_backtest_cache(monkeypatch, tmp_path_factory):
 def _isolated_portfolio(monkeypatch, tmp_path_factory):
     """US-11: không bao giờ đọc/ghi data/portfolio.json thật khi test (cả test chạy subprocess)."""
     monkeypatch.setenv("XMBOT_PORTFOLIO", str(tmp_path_factory.mktemp("pf") / "portfolio.json"))
+
+
+@pytest.fixture(autouse=True)
+def _isolated_history_cache(monkeypatch, tmp_path_factory):
+    """Đệm nến Yahoo (US-15: `plan` đọc đệm) trỏ vào thư mục tạm rỗng: test không đọc data/cache thật."""
+    from app import history
+    monkeypatch.setattr(history, "CACHE_DIR", tmp_path_factory.mktemp("hist_cache"))
