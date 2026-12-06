@@ -361,11 +361,23 @@ def eurusd():
     return instruments.load_config().instruments["EURUSD"]
 
 
-def test_tv_holiday_warning_and_not_realtime():
+def test_tv_holiday_warning_only():
+    # quyết định 06/12: ngày lễ chỉ cảnh báo thanh khoản, không đổi `realtime`
     r = tv.analyze(eurusd(), now=HOLIDAY_DAY, fetch=tv_fake(ticker="FX_IDC:EURUSD"),
                    holiday_check=True, calendar_fetch=get(FIXTURE))
-    assert r.ok and codes.HOLIDAY in r.warnings and r.data["realtime"] is False and r.data["holiday_today"] is True
-    assert "NGÀY LỄ" in tv.to_text(r)
+    assert r.ok and codes.HOLIDAY in r.warnings and r.data["realtime"] is True and r.data["holiday_today"] is True
+    assert codes.DATA_DELAYED not in r.warnings and "NGÀY LỄ" in tv.to_text(r) and "real-time" in tv.to_text(r)
+
+
+def test_holiday_uses_utc_date():
+    # Italian Bank Holiday 2026-12-08T02:03-05:00 = 07:03Z ngày 08/12
+    assert ec.holiday_today("EURUSD", datetime(2026, 12, 8, 4, 30, tzinfo=timezone.utc), fetch=get(FIXTURE))
+    assert not ec.holiday_today("EURUSD", datetime(2026, 12, 9, 4, 30, tzinfo=timezone.utc), fetch=get(FIXTURE))
+
+
+def test_deeply_nested_json_is_calendar_error():
+    with pytest.raises(ec.CalendarError):
+        ec.parse(b"[" * 200000 + b"]" * 200000)
 
 
 def test_tv_no_holiday_for_other_currency_or_day():

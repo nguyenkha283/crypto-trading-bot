@@ -53,9 +53,9 @@ uv run python -m app.cli news-calendar --symbol GOLD --hours 24 --json
 ```
 
 Đọc `news_calendar.events` (đã lọc theo đồng tiền của mã, có `time_vn`, `minutes_from_now`). Chỉ lấy tin `impact` = `High` trong 24 giờ tới
-(`minutes_from_now` > 0) cho dòng `Tin sắp ra: <title> (<currency>) <time_vn> giờ VN`; nhiều tin thì liệt kê, gần nhất trước.
+(`minutes_from_now` >= 0) cho dòng `Tin sắp ra: <title> (<currency>) <time_vn> giờ VN`; nhiều tin thì liệt kê, gần nhất trước.
 Không có tin High thì ghi `Tin sắp ra: không có tin mạnh trong 24 giờ tới`. `news_calendar.holiday_today` true (hoặc `tv` có cảnh báo `HOLIDAY`):
-ghi "hôm nay là ngày lễ của một đồng tiền của mã: thanh khoản mỏng, dữ liệu có thể không thời gian thực"; `tv.realtime` khi đó là false, không ghi "real-time".
+ghi "hôm nay là ngày lễ của một đồng tiền của mã: thanh khoản mỏng, giá dễ giật". Ngày lễ chỉ là cảnh báo, vẫn phân tích và lập kế hoạch bình thường.
 Lệnh trả `NO_DATA` (lịch không lấy được): ghi `Tin sắp ra: không kiểm được lịch tin`, **không tự đoán** tin nào, vẫn phân tích tiếp.
 
 ## Bước 4. Số phải gõ lại đúng như CLI in ra
@@ -104,7 +104,7 @@ Quy tắc chọn mức (viết sẵn, không tự nghĩ thêm):
 | `false` / `RR_TOO_LOW` | thử TP kế tiếp; hết mức thì không có kế hoạch, nêu R:R lấy từ `rr.rr_display` (cấp ngoài của JSON), không đọc từ `message` |
 | `false` / `PRICE_DEVIATION` | "dữ liệu lệch hoặc cũ, hỏi lại sau 1-2 phút", không đưa kế hoạch |
 | `false` / `BUFFER_LOW` | "biên dưới 30%, chỉ nên giảm hoặc đóng vị thế"; không đưa kế hoạch trừ khi người dùng ghi đè |
-| `false` / `NEWS_BLACKOUT` | "có tin mạnh trong ±15 phút" (nêu tên tin và giờ VN từ `news.next_high` / `message`); không đưa kế hoạch trừ khi người dùng tự yêu cầu ghi đè (`--allow-news`) |
+| `false` / `NEWS_BLACKOUT` | "có tin mạnh trong ±15 phút" (nêu tên tin và giờ VN **chỉ từ `message`**; `news.next_high` là tin kế tiếp trong tương lai, có thể không phải tin gây chặn); không đưa kế hoạch trừ khi người dùng tự yêu cầu ghi đè (`--allow-news`) |
 | `false` / `BREACHED`, `BUDGET_EXHAUSTED`, `LOT_BELOW_MIN`, `BAD_LEVELS`, `UNSUPPORTED_SYMBOL` | nêu `message`, không đưa kế hoạch |
 | `false` / `BAD_INPUT`, `CONFIG_ERROR` | nêu lỗi, kiểm tra lại đầu vào; không đưa kế hoạch |
 

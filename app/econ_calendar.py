@@ -95,7 +95,7 @@ def parse(raw) -> Tuple[List[Event], int]:
     """Bytes/chuỗi JSON → (sự kiện hợp lệ, số sự kiện bị bỏ). Không phải mảng/rỗng/toàn hỏng → CalendarError."""
     try:
         j = json.loads(raw)
-    except (ValueError, TypeError) as e:  # gồm UnicodeDecodeError, JSONDecodeError (HTML)
+    except (ValueError, TypeError, RecursionError) as e:  # gồm UnicodeDecodeError, JSONDecodeError (HTML), JSON lồng quá sâu
         raise CalendarError(f"lịch không phải JSON ({type(e).__name__})") from e
     if not isinstance(j, list) or not j:
         raise CalendarError("lịch rỗng hoặc sai dạng")
@@ -180,12 +180,13 @@ def public(rows: Sequence[dict]) -> List[dict]:
 
 def holiday_today(symbol: str, now: datetime, cal: Optional[Calendar] = None,
                   fetch: Optional[Fetcher] = None, config=None) -> bool:
-    """Hôm nay (theo ngày của múi giờ gốc của sự kiện, thường -05:00) có Holiday của một đồng tiền của mã."""
+    """Hôm nay (so NGÀY UTC của sự kiện với ngày UTC của now; quyết định 06/12) có Holiday của một đồng tiền của mã.
+    Ngày theo -05:00 của nguồn lệch ngày lễ thật sang hôm sau ở giờ VN, nên không dùng."""
     cur = currencies_for(symbol, config)
     cal = cal or load(fetch)
     for e in cal.events:
         if e.impact == "Holiday" and e.currency in cur:
-            day: date = e.time.date()
-            if now.astimezone(e.time.tzinfo).date() == day:
+            day: date = e.time.astimezone(timezone.utc).date()
+            if now.astimezone(timezone.utc).date() == day:
                 return True
     return False

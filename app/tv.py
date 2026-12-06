@@ -170,8 +170,7 @@ def analyze(inst: Instrument, now: Optional[datetime] = None, fetch: Optional[Fe
             holiday = econ_calendar.holiday_today(inst.symbol, now, fetch=calendar_fetch)
         except econ_calendar.CalendarError:
             holiday = False
-    if holiday:
-        realtime = False
+    if holiday:  # chỉ cảnh báo thanh khoản; `realtime` chỉ nói về độ mới dữ liệu (quyết định 06/12)
         warnings.append(codes.HOLIDAY)
     # `time` của máy quét = giờ MỞ nến ngày hiện tại (không phải giờ tick cuối): chỉ để tham khảo
     t, bar_time = _num(cols["time"]), None
@@ -201,10 +200,10 @@ def analyze(inst: Instrument, now: Optional[datetime] = None, fetch: Optional[Fe
     msg = f"Kết luận: {conclusion}."
     if market != session.OPEN:
         msg = "Thị trường đang đóng: giá là giá đóng cửa gần nhất, không phân tích như giá trực tiếp. " + msg
-    elif holiday:
-        msg += " Hôm nay là ngày lễ của một đồng tiền của mã (HOLIDAY): thanh khoản mỏng, dữ liệu có thể không thời gian thực."
     elif not realtime:
         msg += f" Dữ liệu không phải thời gian thực (update_mode={mode!r})."
+    if holiday:
+        msg += " Hôm nay là ngày lễ của một đồng tiền của mã (HOLIDAY): thanh khoản mỏng, giá dễ giật."
     if not sup and not res:
         msg += " Không còn mức nào trong 2 x ATR H1: không đưa mức giá."
     return TvResult(True, codes.OK, msg, warnings, data)
@@ -215,8 +214,9 @@ def to_text(r: TvResult) -> str:
         return f"TỪ CHỐI [{r.reason_code}]: {r.message}"
     d = r.data
     rt = ("real-time" if d["realtime"] else
-          "NGÀY LỄ (có thể không thời gian thực)" if d.get("holiday_today") and d["market"] == session.OPEN and d["update_mode"] == REALTIME_MODE else
           "THỊ TRƯỜNG ĐÓNG" if d["market"] != session.OPEN else f"DELAYED ({d['update_mode']})")
+    if d.get("holiday_today"):
+        rt += " · NGÀY LỄ (thanh khoản mỏng)"
     b = d["bias"]
     return "\n".join([
         f"{d['symbol']} — dữ liệu TradingView {d['source']}, lấy lúc {d['fetched_vn']} (giờ VN), {rt}",
