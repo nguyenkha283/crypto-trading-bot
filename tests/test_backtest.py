@@ -228,3 +228,52 @@ def test_cli_backtest_no_data_and_bad_input(monkeypatch, tmp_path, capsys):
     assert code == 1 and json.loads(out)["reason_code"] == "BAD_INPUT" and "backtest" in json.loads(out)
     code, out = run_cli(["backtest", "--symbol", "EURUSD", "--mode", "h4h1", "--days", "0", "--json"], capsys)
     assert code == 1 and json.loads(out)["reason_code"] == "BAD_INPUT"
+
+
+# ---------- bắt đột biến: nến tín hiệu & nến M15 chưa đóng ----------
+
+def test_exit_walk_ignores_signal_bar():
+    """Nến tín hiệu (mở trước giờ vào lệnh) có low dưới SL: không được tính vào đường đi của lệnh."""
+    signal = ta.Bar(-3600, 1.1, 1.1020, 1.0940, 1.1, 1.0)
+    after = [ta.Bar(0, 1.1, 1.1020, 1.0990, 1.1, 1.0), ta.Bar(3600, 1.1, 1.1110, 1.1000, 1.1, 1.0)]
+    o, p, t, r = bt.simulate_exit([signal] + after, 3600, 0, "buy", D("1.1000"), D("1.0950"), D("1.1100"), SP, 5)
+    assert (o, t) == ("tp", 2 * 3600)
+
+
+def test_run_ignores_signal_bar_range(fake_rating):
+    b = series([QUIET, (1.1010, 1.0955, 1.1000)] + [QUIET] * 200)
+    i = next(k for k, x in enumerate(b) if x.t == T0 + 3 * 3600)  # nến đóng đúng giờ vào lệnh T0+4h
+    b[i] = b[i]._replace(l=1.0925)  # xuyên SL (~1,0928) nhưng close vẫn 1,0955
+    t = bt.run(EUR, b, None, "h4h1").trades[0]
+    assert t.t_entry == T0 + 4 * 3600 and t.outcome == "tp" and t.t_exit == T0 + 6 * 3600
+
+
+def quarters(h1_bars, win_hour_t=None):
+    """4 nến 15m cho mỗi nến 1h (cùng biên độ); giờ `win_hour_t`: chỉ nến 15m thứ hai mới chạm TP."""
+    out = []
+    for x in h1_bars:
+        for q in range(4):
+            h = x.h
+            if win_hour_t == x.t and q != 1:
+                h = 1.0975
+            out.append(ta.Bar(x.t + q * 900, x.c, h, x.l, x.c, 1.0))
+    return out
+
+
+def test_full_mode_known_answer_and_m15_no_lookahead(monkeypatch):
+    """Nến 15m MỞ đúng lúc T (chưa đóng) báo 'down' (v == 99): không được dùng; nến đã đóng báo 'up'."""
+    def fake(bars):
+        return [None if b.t < T0 else ta.Rating(-0.5 if b.v == 99 else 0.5, 0.5, 0.5) for b in bars]
+    monkeypatch.setattr(ta, "rating_series", fake)
+    T = T0 + 4 * 3600
+    h1 = series([QUIET, (1.1010, 1.0955, 1.1000)] + [QUIET] * 200)
+    win_t = T + 3600
+    m15 = quarters(h1, win_t)
+    m15 = [x._replace(v=99.0) if x.t == T else x for x in m15]
+    r = bt.run(EUR, h1, m15, "full")
+    t = r.trades[0]
+    assert (t.side, t.t_entry, t.outcome) == ("buy", T, "tp")
+    assert t.t_exit == win_t + 2 * 900          # nến 15m thứ hai của giờ thắng đóng lúc +30 phút
+    assert t.r == (D("0.0045") - SP) / (t.entry - t.sl + SP)
+    h4 = bt.run(EUR, h1, None, "h4h1").trades[0]
+    assert h4.t_exit == win_t + 3600            # cùng lệnh, nhưng đi trên nến 1h

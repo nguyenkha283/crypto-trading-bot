@@ -93,6 +93,7 @@ def load_bars(yahoo_symbol: str, interval: str, range_: Optional[str] = None, *,
     now = time.time() if now is None else now
     safe = urllib.parse.quote(yahoo_symbol, safe="").replace("%", "_")
     path = Path(cache_dir or CACHE_DIR) / f"{safe}_{interval}_{rng}.csv"
+    step = INTERVAL_SECONDS[interval]
     bars = None
     if path.exists() and now - path.stat().st_mtime < max_age_s:
         try:
@@ -105,13 +106,13 @@ def load_bars(yahoo_symbol: str, interval: str, range_: Optional[str] = None, *,
             raw = (fetch or _http_get)(url)
         except (urllib.error.URLError, http.client.HTTPException, OSError, TimeoutError, ValueError) as e:
             raise HistoryError(f"không lấy được dữ liệu Yahoo ({type(e).__name__})") from e
-        bars = parse_chart(raw)
+        # chỉ giữ nến ĐÃ ĐÓNG tại giờ tải: nến đang chạy không bao giờ được ghi vào đệm
+        bars = [b for b in parse_chart(raw) if b.t + step <= now]
         if bars:
             try:
                 _write_cache(path, bars)
             except OSError:
                 pass  # đệm hỏng/không ghi được thì thôi, không phải lỗi dữ liệu
-    step = INTERVAL_SECONDS[interval]
     bars = [b for b in bars if b.t + step <= now]
     if not bars:
         raise HistoryError(f"Yahoo không có dữ liệu cho {yahoo_symbol} ({interval})")

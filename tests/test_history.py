@@ -69,3 +69,10 @@ def test_network_errors_become_history_error(exc, tmp_path):
 def test_empty_result_is_error(tmp_path):
     with pytest.raises(history.HistoryError):
         history.load_bars("GC=F", "1h", fetch=lambda u: chart([], [], [], [], []), cache_dir=tmp_path)
+
+
+def test_forming_bar_never_written_to_cache(tmp_path):
+    history.load_bars("EURUSD=X", "1h", "730d", fetch=lambda u: RAW, cache_dir=tmp_path, now=14400 + 100)
+    (f,) = list(tmp_path.glob("*.csv"))
+    rows = f.read_text().strip().splitlines()[1:]
+    assert [int(r.split(",")[0]) for r in rows] == [3600]  # nến mở 14400 chưa đóng: không có trong CSV
