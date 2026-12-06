@@ -4,6 +4,7 @@ Mới nhất ở trên. Mỗi dòng: ngày · quyết định · lý do.
 
 | Ngày | Quyết định | Lý do / ghi chú |
 |---|---|---|
+| 2026-12-06 | **Phase 2 thêm US-11 (danh mục lệnh nhập tay), US-17 (khuyến nghị đóng lệnh), US-18 (bot Telegram trên Oracle, long polling, không LLM trên máy chủ)** theo yêu cầu người dùng: app chạy trên Oracle không phát sinh chi phí ngoài gói Claude. Máy chủ không gọi Claude API; tóm tắt tin chữ chỉ trong Claude Code trên máy người dùng | Người dùng hỏi; chi phí 0 |
 | 2026-12-06 | **US-14 merge** vào `phase2` (PR #7): review Opus ĐẠT, sửa 3 điểm nên sửa + 2 điểm nhỏ; pytest 268 passed (3.10, 3.12). Quyết định: **ngày lễ chỉ cảnh báo** (`HOLIDAY`, không đổi `realtime`, vẫn lập kế hoạch); "hôm nay" của ngày lễ so theo **ngày UTC**; tin gây chặn chỉ nêu từ `message`. Giới hạn: nguồn chỉ có tuần hiện tại, hạn hiệu lực sang tuần sau không thấy tin tuần sau; đệm hết hạn + lỗi mạng → báo không có dữ liệu (không dùng đệm cũ) | Review US-14 |
 | 2026-12-06 | **Autopilot Phase 2** (người dùng không tham gia tới khi có bản trải nghiệm): kế hoạch, thứ tự story (US-09 → US-10 có điều kiện → US-14 → US-01 → US-15 → US-16), danh sách mã và quy tắc `SPEC_UNVERIFIED` ở `claude/03-autopilot-phase2.md`. Làm trên nhánh `phase2`, `main` giữ MVP | Người dùng ủy quyền |
 | 2026-12-06 | **Phạm vi:** làm xong MVP theo hướng ban đầu trước (cổng spread → 3.1 → 3.2 → thi vòng 1). Yêu cầu mới (nhiều mã, khuyến nghị như broker, tin tức, xác suất từ lịch sử) chuyển sang **Phase 2**, ghi ở cuối `claude/01-lo-trinh-mvp.md` (story A–E) | Người dùng chốt |
