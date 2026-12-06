@@ -7,7 +7,8 @@ Giá/tiền trong backtest vẫn dùng Decimal (xem app/backtest.py).
 Quy tắc mua/bán từng chỉ báo: thư viện MIT `tradingview-ta` 3.3.0 (`tradingview_ta/technicals.py`, lớp `Compute`,
 tác giả deathlyface, viết lại từ bundle technicals của TradingView): MA, RSI, Stoch, CCI20, ADX, AO, Mom, MACD.
 Thư viện KHÔNG có quy tắc cho Stoch RSI, Williams %R, Bull Bear Power, Ultimate Oscillator: bốn quy tắc đó
-viết theo mô tả công khai của TradingView (xem hàm _vote_*), độ khớp kiểm bằng scripts/check_rating.py.
+viết theo mô tả công khai của TradingView (xem hàm _vote_*; riêng Bull Bear Power chọn chiều theo cột Rec.BBPower
+của máy quét), độ khớp kiểm bằng scripts/check_rating.py.
 
 Cách tính điểm (TradingView "Technical Ratings"): mỗi chỉ báo +1 / 0 / -1; điểm nhóm = trung bình các phiếu
 của nhóm (chỉ báo chưa đủ nến để tính thì không có phiếu); Recommend.All = trung bình (điểm MA, điểm dao động).
@@ -295,8 +296,8 @@ def _vote_willr(r, r1):  # mô tả công khai của TradingView (không có tro
     return 1 if r < -80 and r > r1 else -1 if r > -20 and r < r1 else 0
 
 
-def _vote_bbp(b, b1):  # mô tả công khai của TradingView (không có trong thư viện)
-    return 1 if b > 0 and b > b1 else -1 if b < 0 and b < b1 else 0
+def _vote_bbp(b, b1):  # không có trong thư viện; chiều ngược xu hướng, suy ra từ cột Rec.BBPower của máy quét (06/12)
+    return 1 if b < 0 and b > b1 else -1 if b > 0 and b < b1 else 0
 
 
 def _vote_uo(u):  # mô tả công khai của TradingView (không có trong thư viện)
