@@ -3,6 +3,9 @@ account_type: Standard
 verified: true
 verified_on: 2026-12-05   # đối chiếu Spec trên app XM (MT5 Standard), ảnh người dùng gửi; đòn bẩy app ghi 200/mã, bot vẫn tính margin theo 1:100 (bảo thủ) đến khi xác nhận đòn bẩy tài khoản
 
+# spec_verified (cấp mã): true = contract_size/lot_step/min_lot đã đối chiếu trên app XM. false = chưa có Spec:
+# risk/plan từ chối SPEC_UNVERIFIED; với mã mới ba trường Spec để null (không đoán). Mở tính lot: gửi ảnh Specification mã đó.
+# digits của mã mới là ƯỚC LƯỢNG (số chữ số thập phân thấy trong dữ liệu nguồn), chưa đối chiếu app XM.
 # spread_ref tính bằng ĐƠN VỊ GIÁ (không phải pip). Giá entry/sl là giá bán (bid).
 symbols:
   GOLD:
@@ -11,6 +14,7 @@ symbols:
     lot_step: 0.001
     min_lot: 0.01
     digits: 2
+    spec_verified: true
     spread_ref: 0.55
     spread_verified: true
     tv_symbol: GOLD
@@ -23,6 +27,7 @@ symbols:
     lot_step: 0.001
     min_lot: 0.01
     digits: 5
+    spec_verified: true
     spread_ref: 0.00019
     spread_verified: true
     tv_symbol: EURUSD
@@ -35,6 +40,7 @@ symbols:
     lot_step: 0.001
     min_lot: 0.01
     digits: 5
+    spec_verified: true
     spread_ref: 0.00023   # ước lượng
     spread_verified: false
     tv_symbol: GBPUSD
@@ -47,6 +53,7 @@ symbols:
     lot_step: 0.001
     min_lot: 0.01
     digits: 3
+    spec_verified: true
     spread_ref: 0.020     # ước lượng
     spread_verified: false
     tv_symbol: USDJPY
@@ -59,6 +66,7 @@ symbols:
     lot_step: 0.001
     min_lot: 0.01
     digits: 5
+    spec_verified: true
     spread_ref: 0.00023   # ước lượng = spread tối thiểu XM (2.3 pip, 05/12); chưa đo bid/ask
     spread_verified: false
     tv_symbol: AUDUSD
@@ -66,14 +74,158 @@ symbols:
     currencies: [AUD, USD]
     yahoo_symbol: AUDUSD=X
   EURGBP:
-    quote_type: CROSS     # loại chéo: chưa hỗ trợ, dùng để test UNSUPPORTED_SYMBOL
+    quote_type: CROSS     # loại chéo: chưa hỗ trợ tính lot (UNSUPPORTED_SYMBOL); contract_size/lot_step/min_lot là giá trị cũ chưa đối chiếu
     contract_size: 100000
     lot_step: 0.01
     min_lot: 0.01
     digits: 5
+    spec_verified: false
     spread_ref: 0.00020   # ước lượng
     spread_verified: false
     tv_symbol: EURGBP
     tv_exchange: FX_IDC
     currencies: [EUR, GBP]
     yahoo_symbol: EURGBP=X
+  USDCAD:
+    quote_type: USDXXX
+    contract_size: null
+    lot_step: null
+    min_lot: null
+    digits: 5      # ước lượng
+    spec_verified: false
+    spread_ref: 0.00020   # ước lượng
+    spread_verified: false
+    tv_symbol: USDCAD
+    tv_exchange: FX_IDC
+    currencies: [USD, CAD]
+    yahoo_symbol: USDCAD=X
+  USDCHF:
+    quote_type: USDXXX
+    contract_size: null
+    lot_step: null
+    min_lot: null
+    digits: 5      # ước lượng
+    spec_verified: false
+    spread_ref: 0.00020   # ước lượng
+    spread_verified: false
+    tv_symbol: USDCHF
+    tv_exchange: FX_IDC
+    currencies: [USD, CHF]
+    yahoo_symbol: USDCHF=X
+  NZDUSD:
+    quote_type: XXXUSD
+    contract_size: null
+    lot_step: null
+    min_lot: null
+    digits: 5      # ước lượng
+    spec_verified: false
+    spread_ref: 0.00025   # ước lượng
+    spread_verified: false
+    tv_symbol: NZDUSD
+    tv_exchange: FX_IDC
+    currencies: [NZD, USD]
+    yahoo_symbol: NZDUSD=X
+  EURJPY:
+    quote_type: CROSS
+    contract_size: null
+    lot_step: null
+    min_lot: null
+    digits: 3      # ước lượng
+    spec_verified: false
+    spread_ref: 0.030   # ước lượng
+    spread_verified: false
+    tv_symbol: EURJPY
+    tv_exchange: FX_IDC
+    currencies: [EUR, JPY]
+    yahoo_symbol: EURJPY=X
+  GBPJPY:
+    quote_type: CROSS
+    contract_size: null
+    lot_step: null
+    min_lot: null
+    digits: 3      # ước lượng
+    spec_verified: false
+    spread_ref: 0.040   # ước lượng
+    spread_verified: false
+    tv_symbol: GBPJPY
+    tv_exchange: FX_IDC
+    currencies: [GBP, JPY]
+    yahoo_symbol: GBPJPY=X
+  AUDJPY:
+    quote_type: CROSS
+    contract_size: null
+    lot_step: null
+    min_lot: null
+    digits: 3      # ước lượng
+    spec_verified: false
+    spread_ref: 0.035   # ước lượng
+    spread_verified: false
+    tv_symbol: AUDJPY
+    tv_exchange: FX_IDC
+    currencies: [AUD, JPY]
+    yahoo_symbol: AUDJPY=X
+  SILVER:
+    quote_type: XXXUSD
+    contract_size: null
+    lot_step: null
+    min_lot: null
+    digits: 3      # ước lượng
+    spec_verified: false
+    spread_ref: 0.030   # ước lượng
+    spread_verified: false
+    tv_symbol: SILVER
+    tv_exchange: TVC
+    currencies: [USD]
+    yahoo_symbol: SI=F   # hợp đồng tương lai COMEX, xấp xỉ giá giao ngay
+  OIL:
+    quote_type: XXXUSD
+    contract_size: null
+    lot_step: null
+    min_lot: null
+    digits: 3      # ước lượng
+    spec_verified: false
+    spread_ref: 0.040   # ước lượng
+    spread_verified: false
+    tv_symbol: USOIL
+    tv_exchange: FX
+    currencies: [USD]
+    yahoo_symbol: CL=F   # dầu WTI; Yahoo là hợp đồng tương lai NYMEX, xấp xỉ giá giao ngay
+  US30:
+    quote_type: INDEX
+    contract_size: null
+    lot_step: null
+    min_lot: null
+    digits: 1      # ước lượng
+    spec_verified: false
+    spread_ref: 3.0   # ước lượng
+    spread_verified: false
+    tv_symbol: US30USD
+    tv_exchange: OANDA
+    currencies: [USD]
+    yahoo_symbol: YM=F   # E-mini Dow (CBOT), xấp xỉ giá CFD; chỉ số ^DJI chỉ có 7 nến 1h/ngày nên backtest (ngày >= 8 nến) không ra lệnh nào
+  GER40:
+    quote_type: INDEX
+    contract_size: null
+    lot_step: null
+    min_lot: null
+    digits: 2      # ước lượng
+    spec_verified: false
+    spread_ref: 2.0   # ước lượng
+    spread_verified: false
+    tv_symbol: DEU40
+    tv_exchange: TVC
+    currencies: [EUR]
+    yahoo_symbol: ^GDAXI   # DAX 40; chỉ số định giá bằng EUR; Yahoo là chỉ số
+  BTCUSD:
+    quote_type: CRYPTO
+    contract_size: null
+    lot_step: null
+    min_lot: null
+    digits: 2      # ước lượng
+    spec_verified: false
+    spread_ref: 30.0   # ước lượng
+    spread_verified: false
+    tv_symbol: BTCUSD
+    tv_exchange: BITSTAMP
+    currencies: [USD]
+    yahoo_symbol: BTC-USD

@@ -18,9 +18,11 @@ Quy ước (ghi rõ vì ảnh hưởng số liệu):
 from __future__ import annotations
 
 import bisect
+import json
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from decimal import Decimal
+from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from . import analysis, plan as plan_mod, risk, ta, tv
@@ -33,6 +35,8 @@ MIN_DAY_BARS = 8
 FEW_TRADES_N = 30
 INITIAL_EQUITY = D(1000)
 MODES = ("full", "h4h1")
+CACHE_DIR = Path(__file__).resolve().parent.parent / "data" / "cache"
+CACHE_MODE = "h4h1"  # chỉ kết quả h4h1 toàn khoảng được ghi/đọc làm đệm cho `scan` (US-01)
 
 
 class BacktestError(Exception):
@@ -263,3 +267,37 @@ def summarize(res: BacktestResult) -> dict:
         "sim_breached": res.sim_breached, "sim_breached_on": iso(res.sim_breached_on),
         "sim_skipped": res.sim_skipped,
     }
+
+
+def cache_path(symbol: str, cache_dir=None) -> Path:
+    return Path(cache_dir or CACHE_DIR) / f"backtest_{str(symbol).upper()}.json"
+
+
+def write_cache(symbol: str, payload: dict, now: datetime, cache_dir=None) -> None:
+    """Ghi kết quả backtest h4h1 gần nhất để `scan` đọc (không tự chạy backtest). Lỗi ghi thì bỏ qua."""
+    p = cache_path(symbol, cache_dir)
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps({"symbol": str(symbol).upper(), "generated_utc": now.astimezone(timezone.utc).isoformat(),
+                                 "backtest": payload}, ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def read_cache(symbol: str, cache_dir=None) -> Optional[dict]:
+    """{generated_utc, expectancy_r, trades, mode, period_from, period_to} hoặc None (không có/hỏng)."""
+    try:
+        d = json.loads(cache_path(symbol, cache_dir).read_text(encoding="utf-8"))
+        b = d["backtest"]
+        trades = b["trades"]
+        exp = b["expectancy_r"]
+        if isinstance(trades, bool) or not isinstance(trades, int) or trades < 0:
+            return None
+        if exp is not None and (isinstance(exp, bool) or not isinstance(exp, (int, float))):
+            return None
+        if b.get("mode") != CACHE_MODE or not isinstance(d["generated_utc"], str):
+            return None
+        return {"generated_utc": d["generated_utc"], "expectancy_r": exp, "trades": trades, "mode": b["mode"],
+                "period_from": b.get("period_from"), "period_to": b.get("period_to")}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None

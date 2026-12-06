@@ -35,6 +35,20 @@ Hỏi kế hoạch: "kế hoạch GOLD, equity 1040, đỉnh 1060, giá XM 3575.
 loại lệnh, vào/SL/TP và lot (gõ y nguyên vào trang thi), R:R, lỗ nếu dính SL, biên còn lại và hạn hiệu lực giờ VN và giờ máy chủ XM.
 Bot chỉ gợi ý; bạn tự đặt lệnh trên trang thi.
 
+## Nhiều mã và `scan` (Phase 2, US-01)
+
+`uv run python -m app.cli scan [--symbols A,B] [--top 5] [--json]` quét danh sách mã, xếp hạng cơ hội MUA/BÁN theo quy tắc viết sẵn
+(khóa: R:R, độ mạnh H4+H1, không có tin High trong 4 giờ), mỗi mục có lý do, backtest (đệm do lệnh `backtest --mode h4h1` ghi vào
+`data/cache/backtest_<MÃ>.json`) và tin sắp ra. `scan` không tính lot. Hỏi: "khuyến nghị hôm nay".
+
+Mã (`config/instruments.yaml`): GOLD, EURUSD, GBPUSD, USDJPY, AUDUSD (đã có Specification thật, tính lot được) và mã mới USDCAD, USDCHF, NZDUSD,
+EURGBP, EURJPY, GBPJPY, AUDJPY, SILVER, OIL, US30, GER40, BTCUSD. Mã mới có `spec_verified: false`: bot quét, phân tích và backtest được,
+nhưng `risk`/`plan` từ chối `SPEC_UNVERIFIED`. Mã chéo (EURGBP, EURJPY, GBPJPY, AUDJPY) chưa hỗ trợ tính lot (`UNSUPPORTED_SYMBOL`).
+US500, US100 chưa có (không tìm được nguồn TradingView thời gian thực), xem `claude/reports/US-01-code.md`.
+
+**Mở tính lot cho mã mới:** chụp màn hình Specification của mã đó trên app XM (contract size, lot step, lot tối thiểu) và gửi cho Claude;
+điền `contract_size`, `lot_step`, `min_lot`, đổi `spec_verified: true` trong `config/instruments.yaml`. Không bao giờ đoán các số này.
+
 ## Deploy lên Oracle
 
 Đẩy code lên `main` → GitHub Actions SSH vào máy Oracle, đồng bộ code và chạy

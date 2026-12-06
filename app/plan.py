@@ -147,6 +147,9 @@ def _plan(symbol, side, entry, sl, tp, tv_price, xm_price, equity, peak, open_ri
     inst = cfg.instruments.get(sym)
     if inst is None or inst.quote_type == "CROSS":
         return _refuse(codes.UNSUPPORTED_SYMBOL, f"Mã {sym} không hỗ trợ.")
+    if not inst.spec_verified:  # US-01: mã mới chưa có Spec thật, không tính lot
+        return _refuse(codes.SPEC_UNVERIFIED, f"Mã {sym} chưa có Specification thật (spec_verified: false): "
+                       "chụp Specification mã này trên app XM để mở tính lot.")
     spread = inst.spread_ref
     warnings: List[str] = []
 

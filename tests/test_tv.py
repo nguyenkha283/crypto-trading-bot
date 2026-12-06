@@ -159,7 +159,7 @@ def test_out_of_range_values_dropped_not_crash():
 
 def test_unknown_exchange_is_config_error(monkeypatch):
     i = inst()
-    bad = type(i)(**{**i.__dict__, "tv_exchange": "OANDA"})
+    bad = type(i)(**{**i.__dict__, "tv_exchange": "NOSUCHEXCHANGE"})
     with pytest.raises(tv.UnsupportedExchange):
         tv.analyze(bad, now=OPEN_NOW, fetch=fake())
     import app.instruments as ins

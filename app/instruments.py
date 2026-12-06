@@ -13,7 +13,10 @@ from typing import Dict, Optional, Tuple
 import yaml
 
 DEFAULT_PATH = Path(__file__).resolve().parent.parent / "config" / "instruments.yaml"
-QUOTE_TYPES = ("XXXUSD", "USDXXX", "CROSS")
+# XXXUSD/USDXXX: cặp có USD; CROSS: cặp chéo (chưa hỗ trợ tính lot); INDEX: chỉ số CFD; CRYPTO: tiền mã hóa CFD.
+# INDEX/CRYPTO chỉ dùng để quét (US-01); tính lot cần Spec thật (spec_verified: true) và quy đổi tiền tệ riêng.
+QUOTE_TYPES = ("XXXUSD", "USDXXX", "CROSS", "INDEX", "CRYPTO")
+SPEC_FIELDS = ("contract_size", "lot_step", "min_lot")
 
 
 class InstrumentConfigError(ValueError):
@@ -24,9 +27,9 @@ class InstrumentConfigError(ValueError):
 class Instrument:
     symbol: str
     quote_type: str
-    contract_size: Decimal
-    lot_step: Decimal
-    min_lot: Decimal
+    contract_size: Optional[Decimal]  # None khi spec_verified false và chưa có Spec thật
+    lot_step: Optional[Decimal]
+    min_lot: Optional[Decimal]
     digits: int
     spread_ref: Decimal
     spread_verified: bool
@@ -34,6 +37,7 @@ class Instrument:
     tv_exchange: str
     currencies: Tuple[str, ...]
     yahoo_symbol: str = ""  # mã Yahoo cho dữ liệu lịch sử (backtest, US-09)
+    spec_verified: bool = True  # đã đối chiếu Spec (contract_size/lot_step/min_lot) trên app XM; false thì risk/plan từ chối
 
 
 @dataclass(frozen=True)
@@ -70,7 +74,7 @@ def _currencies(sym: str, v) -> Tuple[str, ...]:
 def _parse_instrument(sym: str, raw) -> Instrument:
     if not isinstance(raw, dict):
         raise InstrumentConfigError(f"{sym}: mục mã phải là một bảng trường")
-    for f in ("quote_type", "contract_size", "lot_step", "min_lot", "digits",
+    for f in ("quote_type", "contract_size", "lot_step", "min_lot", "digits", "spec_verified",
               "spread_ref", "spread_verified", "tv_symbol", "tv_exchange", "currencies", "yahoo_symbol"):
         if f not in raw:
             raise InstrumentConfigError(f"{sym}.{f}: thiếu trường")
@@ -83,12 +87,19 @@ def _parse_instrument(sym: str, raw) -> Instrument:
     sv = raw["spread_verified"]
     if not isinstance(sv, bool):
         raise InstrumentConfigError(f"{sym}.spread_verified: cần là true/false, nhận {sv!r}")
+    spv = raw["spec_verified"]
+    if not isinstance(spv, bool):
+        raise InstrumentConfigError(f"{sym}.spec_verified: cần là true/false, nhận {spv!r}")
+    spec = {}
+    for f in SPEC_FIELDS:
+        # Spec chưa đối chiếu được để null (không đoán); đã đối chiếu thì bắt buộc là số > 0
+        spec[f] = None if (raw[f] is None and not spv) else _num(sym, f, raw[f])
     return Instrument(
         symbol=sym,
         quote_type=qt,
-        contract_size=_num(sym, "contract_size", raw["contract_size"]),
-        lot_step=_num(sym, "lot_step", raw["lot_step"]),
-        min_lot=_num(sym, "min_lot", raw["min_lot"]),
+        contract_size=spec["contract_size"],
+        lot_step=spec["lot_step"],
+        min_lot=spec["min_lot"],
         digits=digits,
         spread_ref=_num(sym, "spread_ref", raw["spread_ref"]),
         spread_verified=sv,
@@ -96,6 +107,7 @@ def _parse_instrument(sym: str, raw) -> Instrument:
         tv_exchange=_str(sym, "tv_exchange", raw["tv_exchange"]),
         currencies=_currencies(sym, raw["currencies"]),
         yahoo_symbol=_str(sym, "yahoo_symbol", raw["yahoo_symbol"]),
+        spec_verified=spv,
     )
 
 

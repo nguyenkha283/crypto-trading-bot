@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal, InvalidOperation
 
 from . import DISCLAIMER, codes
-from . import analysis, backtest as bt_mod, econ_calendar, history as hist_mod, plan as plan_mod, price_check, session, tv as tv_mod
+from . import analysis, backtest as bt_mod, econ_calendar, history as hist_mod, plan as plan_mod, price_check, scan as scan_mod, session, tv as tv_mod
 from .fmt import mt5_num, vn
 from .instruments import InstrumentConfigError, load_config
 from .risk import RiskResult, calc_lot
@@ -130,7 +130,10 @@ def build_parser() -> argparse.ArgumentParser:
     bt.add_argument("--mode", choices=bt_mod.MODES, required=True,
                     help="full = H4+H1+M15 (chỉ ~60 ngày có 15m); h4h1 = bỏ M15 (~2 năm)")
     bt.add_argument("--days", type=int, default=None, help="chỉ xét N ngày gần nhất")
-    for sp in (c, lv, m, d, pl, so, bt):
+    sc = sub.add_parser("scan", help="Quét nhiều mã, xếp hạng cơ hội MUA/BÁN theo quy tắc viết sẵn (US-01)")
+    sc.add_argument("--symbols", default=None, help="danh sách mã cách nhau bằng dấu phẩy (mặc định: mọi mã trong YAML)")
+    sc.add_argument("--top", type=int, default=scan_mod.DEFAULT_TOP, help="số ứng viên in ra (mặc định 5)")
+    for sp in (c, lv, m, d, pl, so, bt, sc):
         sp.add_argument("--json", action="store_true", help="in JSON theo hợp đồng schema_version 1")
     return p
 
@@ -431,9 +434,18 @@ def _run_backtest(a) -> int:
     except ValueError as e:
         return _fail(codes.BAD_INPUT, f"Đầu vào không hợp lệ: {e}", js, key)
     st = bt_mod.summarize(res)
-    src = f"Yahoo {inst.yahoo_symbol}" + (" (hợp đồng tương lai, xấp xỉ giá giao ngay)" if sym == "GOLD" else "")
+    if not inst.spec_verified:  # chưa có Spec: không mô phỏng tài khoản (cần lot thật); thống kê R vẫn đúng
+        st.update(sim_equity_end=None, sim_max_drawdown_pct=None, sim_breached=None, sim_breached_on=None,
+                  sim_skipped=None)
+    src = f"Yahoo {inst.yahoo_symbol}"
+    if inst.yahoo_symbol.endswith("=F"):
+        src += " (hợp đồng tương lai, xấp xỉ giá giao ngay)"
+    elif inst.yahoo_symbol.startswith("^"):
+        src += " (chỉ số, xấp xỉ giá CFD)"
     payload = {"symbol": sym, "mode": a.mode, "data_source": src,
                "period_from": bt_mod.iso(res.period_from), "period_to": bt_mod.iso(res.period_to), **st}
+    if a.mode == bt_mod.CACHE_MODE and a.days is None:  # đệm cho `scan` (US-01)
+        bt_mod.write_cache(sym, payload, datetime.now(timezone.utc))
     warns = [codes.FEW_TRADES] if st["trades"] < bt_mod.FEW_TRADES_N else []
     msg = f"{st['trades']} lệnh mô phỏng."
     if warns:
@@ -447,10 +459,52 @@ def _run_backtest(a) -> int:
              f"Tỉ lệ thắng: {st['win_rate']} (hòa vốn: {st['breakeven_win_rate']}) · kỳ vọng: {st['expectancy_r']} R · "
              f"thắng TB: {st['avg_win_r']} R",
              f"Chuỗi thua dài nhất: {st['max_consecutive_losses']} · sụt R lớn nhất: {st['max_drawdown_r']}",
-             f"Tài khoản mô phỏng: equity cuối {st['sim_equity_end']} USD · sụt lớn nhất {st['sim_max_drawdown_pct']}% · "
-             f"bị loại: {'có, ' + str(st['sim_breached_on']) if st['sim_breached'] else 'không'}", msg]
+             (f"Tài khoản mô phỏng: equity cuối {st['sim_equity_end']} USD · sụt lớn nhất {st['sim_max_drawdown_pct']}% · "
+              f"bị loại: {'có, ' + str(st['sim_breached_on']) if st['sim_breached'] else 'không'}"
+              if inst.spec_verified else "Tài khoản mô phỏng: không chạy (mã chưa có Specification, SPEC_UNVERIFIED)"), msg]
         print("\n".join(L) + "\n" + DISCLAIMER)
     return 0
+
+
+def _run_scan(a) -> int:
+    key, js = "scan", a.json
+    try:
+        if a.top <= 0:
+            raise ValueError("--top phải > 0")
+        cfg = load_config()
+        syms = None
+        if a.symbols is not None:
+            syms = list(dict.fromkeys(x.strip().upper() for x in a.symbols.split(",") if x.strip()))
+            if not syms:
+                raise ValueError("--symbols rỗng")
+            bad = [x for x in syms if x not in cfg.instruments]
+            if bad:
+                return _fail(codes.UNSUPPORTED_SYMBOL, f"Mã không hỗ trợ: {', '.join(bad)}", js, key, 2)
+        now = tv_mod._now()
+        try:
+            cal, cal_error = econ_calendar.load(), False
+        except econ_calendar.CalendarError:
+            cal, cal_error = None, True
+        p = scan_mod.scan_symbols(cfg, syms, now=now, top=a.top, cal=cal, cal_error=cal_error)
+    except (InstrumentConfigError, OSError) as e:
+        return _fail(codes.CONFIG_ERROR, f"Lỗi cấu hình: {e}", js, key)
+    except ValueError as e:
+        return _fail(codes.BAD_INPUT, f"Đầu vào không hợp lệ: {e}", js, key)
+    warns = [] if p["calendar_ok"] else [codes.NEWS_UNKNOWN]
+    no_data = p["candidates_total"] == 0 and len(p["excluded"]) == p["symbols_scanned"] and all(
+        e["reason_code"] == codes.NO_DATA for e in p["excluded"])
+    if no_data:  # không mã nào có dữ liệu: không đưa gì, không giả vờ "không có ứng viên"
+        ok, code, msg = False, codes.NO_DATA, "Không có dữ liệu: máy quét không trả dữ liệu cho mã nào. Không đưa khuyến nghị."
+    else:
+        ok, code = True, codes.OK
+        msg = (f"{p['candidates_total']} ứng viên trên {p['symbols_scanned']} mã." if p["candidates_total"]
+               else f"Không có ứng viên nào đạt điều kiện trên {p['symbols_scanned']} mã.")
+    j = _envelope(key, ok, code, msg, warns, p)
+    if js:
+        print(json.dumps(j, ensure_ascii=False, indent=2))
+    else:
+        print((scan_mod.to_text(p) if ok else f"TỪ CHỐI [{code}]: {msg}") + "\n" + DISCLAIMER)
+    return 0 if ok else 2
 
 
 def main(argv=None) -> int:
@@ -459,7 +513,7 @@ def main(argv=None) -> int:
     try:
         a = build_parser().parse_args(args)
     except ArgError as e:
-        key = (args[0].replace("-", "_") if args and (args[0] in NEW_CMDS or args[0] == "backtest") else
+        key = (args[0].replace("-", "_") if args and (args[0] in NEW_CMDS or args[0] in ("backtest", "scan")) else
                PLAN_CMDS.get(args[0], "risk") if args else "risk")
         return _fail(codes.BAD_INPUT, f"Tham số không hợp lệ: {e}", want_json, key)
     if a.cmd in NEW_CMDS:
@@ -468,6 +522,8 @@ def main(argv=None) -> int:
         return _run_plan(a)
     if a.cmd == "backtest":
         return _run_backtest(a)
+    if a.cmd == "scan":
+        return _run_scan(a)
     h = Decimal(100)
     try:
         res = calc_lot(a.symbol, a.equity, a.peak, a.entry, a.sl, open_risk=a.open_risk,
