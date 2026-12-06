@@ -1,0 +1,13 @@
+# Tham số quy tắc ra lệnh dùng chung cho `tv`, `plan`/`sl-offset`, `backtest` (US-10).
+# Mặc định = quy tắc gốc của bot (không đổi hành vi). Chỉ đổi sang biến thể khi walk-forward CHẤP NHẬN nó
+# (`python -m app.cli walkforward --apply`): ngoài mẫu >= 30 lệnh, kỳ vọng ròng > 0 và kỳ vọng - 1 SE > 0.
+# Kết quả walk-forward thật: claude/reports/US-10-walkforward.md (nếu không biến thể nào đạt thì giữ mặc định).
+name: baseline
+edge_status: unproven        # unproven | proven_oos
+bias_threshold: 0.1          # ngưỡng NEUTRAL của Recommend.All (0 < x < 1)
+require_m15: true            # true: M15 không được ngược chiều; false: bỏ qua M15
+sl_atr_mult: 0.5             # SL ngoài mức cản thêm max(spread, sl_atr_mult x ATR H1)
+min_sl_spread_ratio: 0       # 0 = tắt; |vào - SL| phải >= số này x spread
+min_rr: 1.5                  # R:R tối thiểu sau spread
+sessions_utc: null           # null = mọi giờ; vd. [[7, 17]] = chỉ vào lệnh khi giờ UTC trong [07:00, 17:00)
+symbols_enabled: null        # null = mọi mã; vd. [EURUSD, GOLD]

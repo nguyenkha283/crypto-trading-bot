@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Callable, Dict, List, Optional
 
-from . import analysis, codes, econ_calendar, session
+from . import analysis, codes, econ_calendar, session, strategy as strategy_mod
 from .fmt import mt5_num
 from .instruments import Instrument
 
@@ -72,12 +72,13 @@ def _http_post(url: str, body: bytes) -> bytes:
         return r.read()
 
 
-def bias_from_score(score) -> str:
-    """Recommend.All > 0,1 → up; < -0,1 → down; còn lại flat."""
+def bias_from_score(score, threshold=None) -> str:
+    """Recommend.All > ngưỡng → up; < -ngưỡng → down; còn lại flat (ngưỡng mặc định 0,1; strategy.yaml)."""
     s = Decimal(str(score))
-    if s > BIAS_THRESHOLD:
+    th = BIAS_THRESHOLD if threshold is None else Decimal(str(threshold))
+    if s > th:
         return "up"
-    if s < -BIAS_THRESHOLD:
+    if s < -th:
         return "down"
     return "flat"
 
@@ -124,7 +125,8 @@ def scan(inst: Instrument, fetch: Optional[Fetcher] = None) -> Dict[str, object]
 
 
 def analyze(inst: Instrument, now: Optional[datetime] = None, fetch: Optional[Fetcher] = None,
-            holiday_check: bool = False, calendar_fetch=None) -> TvResult:
+            holiday_check: bool = False, calendar_fetch=None, strategy=None) -> TvResult:
+    strat = strategy or strategy_mod.load()
     now = (now or _now()).astimezone(timezone.utc)
     try:
         cols = scan(inst, fetch)
@@ -151,8 +153,14 @@ def analyze(inst: Instrument, now: Optional[datetime] = None, fetch: Optional[Fe
         return TvResult(False, codes.NO_DATA,
                         f"Không có dữ liệu: TradingView thiếu {', '.join(missing)}. Không đưa mức giá.")
 
-    bias = {k: bias_from_score(s) for k, s in scores.items()}
-    conclusion = analysis.conclude(bias["h4"], bias["h1"], bias["m15"])
+    bias = {k: bias_from_score(s, strat.bias_threshold) for k, s in scores.items()}
+    conclusion = analysis.conclude(bias["h4"], bias["h1"], bias["m15"], strat.require_m15)
+    filtered = ""
+    if conclusion != analysis.STAND_ASIDE:  # bộ lọc của strategy.yaml (mặc định: không lọc gì)
+        if not strat.symbol_enabled(inst.symbol):
+            conclusion, filtered = analysis.STAND_ASIDE, " Mã này không nằm trong symbols_enabled của strategy.yaml."
+        elif not strat.in_session(now.hour):
+            conclusion, filtered = analysis.STAND_ASIDE, " Ngoài giờ phiên sessions_utc của strategy.yaml."
     pivots = {}
     for key, col in zip(PIVOT_KEYS, _PIVOT_COLS):
         v = _pos(cols[f"Pivot.M.Classic.{col}|{PIVOT_RES}"])
@@ -197,7 +205,7 @@ def analyze(inst: Instrument, now: Optional[datetime] = None, fetch: Optional[Fe
         "supports": [float(x) for x in sup], "resistances": [float(x) for x in res],
         "supports_mt5": [mt5_num(x, dg) for x in sup], "resistances_mt5": [mt5_num(x, dg) for x in res],
     }
-    msg = f"Kết luận: {conclusion}."
+    msg = f"Kết luận: {conclusion}.{filtered}"
     if market != session.OPEN:
         msg = "Thị trường đang đóng: giá là giá đóng cửa gần nhất, không phân tích như giá trực tiếp. " + msg
     elif not realtime:
