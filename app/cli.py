@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal, InvalidOperation
 
 from . import DISCLAIMER, codes
-from . import analysis, econ_calendar, plan as plan_mod, price_check, session, tv as tv_mod
+from . import analysis, backtest as bt_mod, econ_calendar, history as hist_mod, plan as plan_mod, price_check, session, tv as tv_mod
 from .fmt import mt5_num, vn
 from .instruments import InstrumentConfigError, load_config
 from .risk import RiskResult, calc_lot
@@ -125,7 +125,12 @@ def build_parser() -> argparse.ArgumentParser:
     so.add_argument("--side", choices=("buy", "sell"), required=True)
     so.add_argument("--level", type=_dec, required=True, help="mức hỗ trợ (buy) hoặc kháng cự (sell) gần nhất")
     so.add_argument("--atr-h1", type=_dec, required=True)
-    for sp in (c, lv, m, d, pl, so):
+    bt = sub.add_parser("backtest", help="Backtest quy tắc hiện tại trên nến lịch sử Yahoo (US-09)")
+    bt.add_argument("--symbol", required=True)
+    bt.add_argument("--mode", choices=bt_mod.MODES, required=True,
+                    help="full = H4+H1+M15 (chỉ ~60 ngày có 15m); h4h1 = bỏ M15 (~2 năm)")
+    bt.add_argument("--days", type=int, default=None, help="chỉ xét N ngày gần nhất")
+    for sp in (c, lv, m, d, pl, so, bt):
         sp.add_argument("--json", action="store_true", help="in JSON theo hợp đồng schema_version 1")
     return p
 
@@ -403,19 +408,66 @@ def _run_plan(a) -> int:
     return 0 if res.ok else 2
 
 
+def _run_backtest(a) -> int:
+    key, js = "backtest", a.json
+    sym = a.symbol.strip().upper()
+    try:
+        if a.days is not None and a.days <= 0:
+            raise ValueError("--days phải > 0")
+        cfg = load_config()
+        inst = cfg.instruments.get(sym)
+        if inst is None or inst.quote_type == "CROSS":
+            return _fail(codes.UNSUPPORTED_SYMBOL, f"Mã không hỗ trợ: {sym!r}", js, key, 2)
+        try:
+            h1 = hist_mod.load_bars(inst.yahoo_symbol, "1h")
+            m15 = hist_mod.load_bars(inst.yahoo_symbol, "15m") if a.mode == "full" else None
+            res = bt_mod.run(inst, h1, m15, a.mode, days=a.days, config=cfg)
+        except (hist_mod.HistoryError, bt_mod.BacktestError) as e:
+            r = _envelope(key, False, codes.NO_DATA, f"Không có dữ liệu: {e}. Không đưa số liệu.", [], None)
+            print(json.dumps(r, ensure_ascii=False, indent=2) if js else f"TỪ CHỐI [NO_DATA]: {r['message']}\n{DISCLAIMER}")
+            return 2
+    except (InstrumentConfigError, OSError) as e:
+        return _fail(codes.CONFIG_ERROR, f"Lỗi cấu hình: {e}", js, key)
+    except ValueError as e:
+        return _fail(codes.BAD_INPUT, f"Đầu vào không hợp lệ: {e}", js, key)
+    st = bt_mod.summarize(res)
+    src = f"Yahoo {inst.yahoo_symbol}" + (" (hợp đồng tương lai, xấp xỉ giá giao ngay)" if sym == "GOLD" else "")
+    payload = {"symbol": sym, "mode": a.mode, "data_source": src,
+               "period_from": bt_mod.iso(res.period_from), "period_to": bt_mod.iso(res.period_to), **st}
+    warns = [codes.FEW_TRADES] if st["trades"] < bt_mod.FEW_TRADES_N else []
+    msg = f"{st['trades']} lệnh mô phỏng."
+    if warns:
+        msg += f" Dưới {bt_mod.FEW_TRADES_N} lệnh: số liệu chưa đủ tin (FEW_TRADES)."
+    if js:
+        print(json.dumps(_envelope(key, True, codes.OK, msg, warns, payload), ensure_ascii=False, indent=2))
+    else:
+        L = [f"{sym} · chế độ {a.mode} · nguồn {src}",
+             f"Khoảng: {payload['period_from']} -> {payload['period_to']} · {st['bars']} nến H1 xét",
+             f"Lệnh: {st['trades']} (thắng {st['wins']}, thua {st['losses']}, hết giờ {st['timeouts']})",
+             f"Tỉ lệ thắng: {st['win_rate']} (hòa vốn: {st['breakeven_win_rate']}) · kỳ vọng: {st['expectancy_r']} R · "
+             f"thắng TB: {st['avg_win_r']} R",
+             f"Chuỗi thua dài nhất: {st['max_consecutive_losses']} · sụt R lớn nhất: {st['max_drawdown_r']}",
+             f"Tài khoản mô phỏng: equity cuối {st['sim_equity_end']} USD · sụt lớn nhất {st['sim_max_drawdown_pct']}% · "
+             f"bị loại: {'có, ' + str(st['sim_breached_on']) if st['sim_breached'] else 'không'}", msg]
+        print("\n".join(L) + "\n" + DISCLAIMER)
+    return 0
+
+
 def main(argv=None) -> int:
     args = sys.argv[1:] if argv is None else list(argv)
     want_json = "--json" in args
     try:
         a = build_parser().parse_args(args)
     except ArgError as e:
-        key = (args[0].replace("-", "_") if args and args[0] in NEW_CMDS else
+        key = (args[0].replace("-", "_") if args and (args[0] in NEW_CMDS or args[0] == "backtest") else
                PLAN_CMDS.get(args[0], "risk") if args else "risk")
         return _fail(codes.BAD_INPUT, f"Tham số không hợp lệ: {e}", want_json, key)
     if a.cmd in NEW_CMDS:
         return _run_new(a)
     if a.cmd in PLAN_CMDS:
         return _run_plan(a)
+    if a.cmd == "backtest":
+        return _run_backtest(a)
     h = Decimal(100)
     try:
         res = calc_lot(a.symbol, a.equity, a.peak, a.entry, a.sl, open_risk=a.open_risk,

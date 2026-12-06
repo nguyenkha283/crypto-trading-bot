@@ -16,6 +16,7 @@ symbols:
     tv_symbol: GOLD
     tv_exchange: TVC
     currencies: [USD]
+    yahoo_symbol: GC=F   # hợp đồng tương lai COMEX, xấp xỉ giá giao ngay (XAUUSD=X không có trên Yahoo)
   EURUSD:
     quote_type: XXXUSD
     contract_size: 100000
@@ -27,6 +28,7 @@ symbols:
     tv_symbol: EURUSD
     tv_exchange: FX_IDC
     currencies: [EUR, USD]
+    yahoo_symbol: EURUSD=X
   GBPUSD:
     quote_type: XXXUSD
     contract_size: 100000
@@ -38,6 +40,7 @@ symbols:
     tv_symbol: GBPUSD
     tv_exchange: FX_IDC
     currencies: [GBP, USD]
+    yahoo_symbol: GBPUSD=X
   USDJPY:
     quote_type: USDXXX
     contract_size: 100000
@@ -49,6 +52,7 @@ symbols:
     tv_symbol: USDJPY
     tv_exchange: FX_IDC
     currencies: [USD, JPY]
+    yahoo_symbol: USDJPY=X
   AUDUSD:
     quote_type: XXXUSD
     contract_size: 100000
@@ -60,6 +64,7 @@ symbols:
     tv_symbol: AUDUSD
     tv_exchange: FX_IDC
     currencies: [AUD, USD]
+    yahoo_symbol: AUDUSD=X
   EURGBP:
     quote_type: CROSS     # loại chéo: chưa hỗ trợ, dùng để test UNSUPPORTED_SYMBOL
     contract_size: 100000
@@ -71,3 +76,4 @@ symbols:
     tv_symbol: EURGBP
     tv_exchange: FX_IDC
     currencies: [EUR, GBP]
+    yahoo_symbol: EURGBP=X

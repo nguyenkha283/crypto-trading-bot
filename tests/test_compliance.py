@@ -130,3 +130,13 @@ def test_claude_dir_exemption_only_for_md(tmp_path):
     (tmp_path / "claude" / "tool.py").write_text(lib)
     found = scan(tmp_path)
     assert [v.file.as_posix() for v in found] == ["claude/tool.py"]
+
+
+def test_agent_worktrees_skipped(tmp_path):
+    from tests.compliance import scan
+    wt = tmp_path / ".claude" / "worktrees" / "agent-x"
+    wt.mkdir(parents=True)
+    (wt / "a.py").write_text("import " + SEL + "\n")
+    (tmp_path / ".claude" / "b.py").write_text("import " + SEL + "\n")
+    files = {str(v.file) for v in scan(tmp_path)}
+    assert any("b.py" in f for f in files) and not any("worktrees" in f for f in files)

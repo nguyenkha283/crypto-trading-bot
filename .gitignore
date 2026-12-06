@@ -17,5 +17,5 @@ data/*.sqlite
 logs/
 *.log
 
-# Đệm lịch kinh tế (US-14), tự sinh
-data/cache/
+# Dữ liệu lịch sử và đệm lịch kinh tế (US-09, US-14), tự sinh
+data/

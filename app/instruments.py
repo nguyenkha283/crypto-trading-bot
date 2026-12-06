@@ -33,6 +33,7 @@ class Instrument:
     tv_symbol: str
     tv_exchange: str
     currencies: Tuple[str, ...]
+    yahoo_symbol: str = ""  # mã Yahoo cho dữ liệu lịch sử (backtest, US-09)
 
 
 @dataclass(frozen=True)
@@ -70,7 +71,7 @@ def _parse_instrument(sym: str, raw) -> Instrument:
     if not isinstance(raw, dict):
         raise InstrumentConfigError(f"{sym}: mục mã phải là một bảng trường")
     for f in ("quote_type", "contract_size", "lot_step", "min_lot", "digits",
-              "spread_ref", "spread_verified", "tv_symbol", "tv_exchange", "currencies"):
+              "spread_ref", "spread_verified", "tv_symbol", "tv_exchange", "currencies", "yahoo_symbol"):
         if f not in raw:
             raise InstrumentConfigError(f"{sym}.{f}: thiếu trường")
     qt = _str(sym, "quote_type", raw["quote_type"])
@@ -94,6 +95,7 @@ def _parse_instrument(sym: str, raw) -> Instrument:
         tv_symbol=_str(sym, "tv_symbol", raw["tv_symbol"]),
         tv_exchange=_str(sym, "tv_exchange", raw["tv_exchange"]),
         currencies=_currencies(sym, raw["currencies"]),
+        yahoo_symbol=_str(sym, "yahoo_symbol", raw["yahoo_symbol"]),
     )
 
 

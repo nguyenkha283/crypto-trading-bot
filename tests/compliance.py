@@ -52,6 +52,9 @@ def scan(root: Path) -> List[Violation]:
     paths = []
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
+        if Path(dirpath).resolve() == (root / ".claude").resolve():
+            # bản sao làm việc tạm của agent (git worktree), không phải mã nguồn của repo
+            dirnames[:] = [d for d in dirnames if d != "worktrees"]
         paths.extend(Path(dirpath) / f for f in sorted(filenames))
     for path in paths:
         rel = path.relative_to(root)
