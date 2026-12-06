@@ -16,7 +16,7 @@ import datetime as _dt
 from decimal import Decimal
 from typing import List, Optional, Sequence
 
-from . import analysis, backtest as bt_mod, codes, econ_calendar, plan as plan_mod, session, strategy as strategy_mod, tv, walkforward
+from . import analysis, backtest as bt_mod, codes, econ_calendar, plan as plan_mod, probability, session, strategy as strategy_mod, tv, walkforward
 from .fmt import floor_dp, mt5_num, vn
 from .instruments import Instrument, InstrumentsConfig
 
@@ -154,6 +154,7 @@ def _one(inst: Instrument, pre, now, cal, cfg: InstrumentsConfig, backtest_dir, 
         "news_next_high": nxt, "spec_verified": inst.spec_verified, "lot_note": _lot_note(inst),
         "backtest": ({"expectancy_r": bt["expectancy_r"], "trades": bt["trades"], "mode": bt["mode"],
                       "generated_utc": bt["generated_utc"]} if bt else None),
+        "history": probability.cache_hit_stats(bt),  # US-15: tỷ lệ chạm TP lịch sử (mọi chiều) từ đệm backtest, hoặc None
         "edge_status": strat.edge_status if sym in walkforward.SYMBOLS else EDGE_UNPROVEN, "source": d["source"], "fetched_vn": d["fetched_vn"],
         "reasons": reasons, "warnings": warnings,
         "_rr2": rr2, "_strength": strength, "_no_high_4h": cal_ok and not soon,
@@ -180,6 +181,14 @@ def to_text(p: dict) -> str:
         for r in c["reasons"]:
             L.append(f"   - {r}")
         L.append("   Backtest h4h1: " + (f"kỳ vọng {bt['expectancy_r']} R, {bt['trades']} lệnh (chạy lúc {bt['generated_utc'][:16].replace('T', ' ')} UTC)" if bt else "chưa có (chạy `backtest`)"))
+        h = c.get("history")
+        if not h:
+            L.append("   Tỷ lệ chạm TP lịch sử: chưa có (chạy `backtest --mode h4h1`)")
+        elif h["hit_rate_pct"] is None:
+            L.append(f"   Tỷ lệ chạm TP lịch sử (n={h['n']}): không đủ lệnh (FEW_TRADES)")
+        else:
+            L.append(f"   Tỷ lệ chạm TP lịch sử (mọi chiều, n={h['n']}): {vn(h['hit_rate_pct'], 1)}% "
+                     f"(Wilson 95%: {vn(h['ci95_pct'][0], 1)}-{vn(h['ci95_pct'][1], 1)}%); {probability.NOTE}")
         L.append("   Tin sắp ra: " + (f"{n['title']} ({n['currency']}) {n['time_vn']} giờ VN" if n else
                                                   "không kiểm được lịch tin" if codes.NEWS_UNKNOWN in c["warnings"] else
                                                   "không có tin High trong 24 giờ tới"))

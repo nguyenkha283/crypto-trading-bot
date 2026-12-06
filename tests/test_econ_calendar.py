@@ -305,7 +305,7 @@ def test_cli_plan_default_checks_calendar_and_flag_skips(monkeypatch):
     assert j["plan"]["news"]["next_high"]["title"] == "CPI m/m"
     code, out = run_cli(PLAN_ARGS + ["--no-news-check"], monkeypatch, OSError("không được gọi"))
     j = json.loads(out)
-    assert code == 0 and j["warnings"] == [] and "news" not in j["plan"]
+    assert code == 0 and j["warnings"] == ["HISTORY_UNAVAILABLE"] and "news" not in j["plan"]  # US-15: không có đệm nến lịch sử
 
 
 def test_cli_plan_unknown_calendar(monkeypatch):

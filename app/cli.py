@@ -8,8 +8,8 @@ from datetime import datetime, timedelta, timezone
 from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal, InvalidOperation
 
 from . import DISCLAIMER, codes
-from . import analysis, backtest as bt_mod, econ_calendar, history as hist_mod, plan as plan_mod, price_check, scan as scan_mod, session, tv as tv_mod
-from . import strategy as strategy_mod, walkforward as wf_mod
+from . import analysis, backtest as bt_mod, econ_calendar, history as hist_mod, plan as plan_mod, price_check, probability as prob_mod, scan as scan_mod, session, tv as tv_mod
+from . import strategy as strategy_mod, ta as ta_mod, walkforward as wf_mod
 from .fmt import mt5_num, vn
 from .instruments import InstrumentConfigError, load_config
 from .risk import RiskResult, calc_lot
@@ -138,7 +138,10 @@ def build_parser() -> argparse.ArgumentParser:
     wf.add_argument("--symbols", default=",".join(wf_mod.SYMBOLS), help="các mã cách nhau bằng dấu phẩy (mặc định 5 mã MVP)")
     wf.add_argument("--apply", action="store_true",
                     help="nếu biến thể được CHẤP NHẬN thì ghi vào config/strategy.yaml (mặc định: không ghi gì)")
-    for sp in (c, lv, m, d, pl, so, bt, sc, wf):
+    pb = sub.add_parser("prob", help="Thống kê quá khứ: biên độ giá, biên độ ngày, tỷ lệ chạm TP của tín hiệu (US-15)")
+    pb.add_argument("--symbol", required=True)
+    pb.add_argument("--side", choices=("buy", "sell"), default=None, help="chỉ tính lệnh cùng chiều (mặc định: cả hai)")
+    for sp in (c, lv, m, d, pl, so, bt, sc, wf, pb):
         sp.add_argument("--json", action="store_true", help="in JSON theo hợp đồng schema_version 1")
     return p
 
@@ -412,6 +415,10 @@ def _run_plan(a) -> int:
         }
         if p.get("news") is not None:
             payload["news"] = p["news"]
+        hist = prob_mod.cached_signal_stats(p["symbol"], p["side"], strategy=strat)  # US-15: chỉ đọc đệm, không mạng
+        payload["history"] = hist
+        if hist is None:
+            res.warnings = list(res.warnings) + [codes.HISTORY_UNAVAILABLE]
     j = _envelope(key, res.ok, res.reason_code, res.message, res.warnings, payload)
     j["strategy"] = strat.public()
     if res.extra:
@@ -424,7 +431,12 @@ def _run_plan(a) -> int:
     if js:
         print(json.dumps(j, ensure_ascii=False, indent=2))
     else:
-        print(plan_mod.to_text(res) + _strategy_line(strat) + "\n" + DISCLAIMER)
+        hl = ""
+        if payload is not None:
+            h = payload["history"]
+            hl = "\n" + (h["summary"] + " " + prob_mod.NOTE + "." if h else
+                         "Thống kê quá khứ: không đủ dữ liệu (HISTORY_UNAVAILABLE: không có đệm nến lịch sử).")
+        print(plan_mod.to_text(res) + hl + _strategy_line(strat) + "\n" + DISCLAIMER)
     return 0 if res.ok else 2
 
 
@@ -480,6 +492,74 @@ def _run_backtest(a) -> int:
               f"bị loại: {'có, ' + str(st['sim_breached_on']) if st['sim_breached'] else 'không'}"
               if inst.spec_verified else "Tài khoản mô phỏng: không chạy (mã chưa có Specification, SPEC_UNVERIFIED)"), msg]
         print("\n".join(L) + "\n" + DISCLAIMER)
+    return 0
+
+
+def _prob_text(p: dict) -> str:
+    src = p["source"]
+    L = [f"{p['symbol']} · nguồn {src['yahoo_symbol']} {src['interval']} · {src['from']} -> {src['to']}",
+         "Biên độ giá theo số giờ tới (bội số ATR H1 tại lúc bắt đầu; cửa sổ chồng lấn nhau):"]
+    for k, m in p["moves"].items():
+        if "status" in m:
+            L.append(f"  {k}: n={m['n']}, không đủ mẫu (FEW_SAMPLES)")
+            continue
+        c, r = m["abs_close_move_atr"], m["range_atr"]
+        L.append(f"  {k} (n={m['n']}): |đóng cửa đổi| p50/p80/p95 = {c['p50']}/{c['p80']}/{c['p95']} ATR · "
+                 f"cao-thấp p50/p80/p95 = {r['p50']}/{r['p80']}/{r['p95']} ATR · tăng {m['up_rate_pct']}%")
+    d = p["daily_range"]
+    if "status" in d:
+        L.append(f"Biên độ ngày: n={d['n_days']} ngày, không đủ mẫu (FEW_SAMPLES)")
+    else:
+        t = "chưa có nến hôm nay" if d["today_range"] is None else (
+            f"hôm nay đã đi {d['today_range']} = {d['today_pct_of_median']}% trung vị")
+        L.append(f"Biên độ ngày UTC ({d['n_days']} ngày): trung vị {d['median']} · p80 {d['p80']} · {t}")
+    sg = p["signal"]
+    L.append(sg["summary"] if sg else "Thống kê tín hiệu: không đủ dữ liệu để chạy backtest.")
+    L.append(p["note"])
+    return "\n".join(L)
+
+
+def _run_prob(a) -> int:
+    key, js = "prob", a.json
+    sym = a.symbol.strip().upper()
+    try:
+        cfg = load_config()
+        inst = cfg.instruments.get(sym)
+        if inst is None or inst.quote_type == "CROSS":
+            return _fail(codes.UNSUPPORTED_SYMBOL, f"Mã không hỗ trợ: {sym!r}", js, key, 2)
+        strat = strategy_mod.load()
+        try:
+            if not inst.yahoo_symbol:
+                raise hist_mod.HistoryError(f"mã {sym} không có yahoo_symbol")
+            h1 = hist_mod.load_bars(inst.yahoo_symbol, "1h")
+        except hist_mod.HistoryError as e:
+            r = _envelope(key, False, codes.NO_DATA, f"Không có dữ liệu: {e}. Không đưa số liệu.", [], None)
+            print(json.dumps(r, ensure_ascii=False, indent=2) if js else f"TỪ CHỐI [NO_DATA]: {r['message']}\n{DISCLAIMER}")
+            return 2
+        now_ts = datetime.now(timezone.utc).timestamp()
+        try:
+            sig = prob_mod.signal_stats(sym, a.side, h1_bars=h1, config=cfg, strategy=strat)
+        except bt_mod.BacktestError:
+            sig = None
+        closed = prob_mod.closed_bars(h1, now_ts)
+        atr = ta_mod.atr(closed)[-1] if closed else None
+        payload = {
+            "symbol": sym,
+            "source": {"yahoo_symbol": inst.yahoo_symbol, "interval": "1h", "from": bt_mod.iso(closed[0].t) if closed else None,
+                       "to": bt_mod.iso(closed[-1].t + 3600) if closed else None},
+            "atr_h1_now": None if atr is None else round(atr, inst.digits + 1),
+            "moves": prob_mod.move_stats(h1, (4, 24), now_ts),
+            "daily_range": prob_mod.daily_range(h1, now_ts, inst.digits),
+            "signal": sig, "note": prob_mod.NOTE,
+        }
+    except (InstrumentConfigError, strategy_mod.StrategyError, OSError) as e:
+        return _fail(codes.CONFIG_ERROR, f"Lỗi cấu hình: {e}", js, key)
+    warns = [codes.FEW_TRADES] if sig is not None and sig["status"] == codes.FEW_TRADES else []
+    msg = prob_mod.NOTE + "."
+    if js:
+        print(json.dumps(_envelope(key, True, codes.OK, msg, warns, payload), ensure_ascii=False, indent=2))
+    else:
+        print(_prob_text(payload) + "\n" + DISCLAIMER)
     return 0
 
 
@@ -560,7 +640,7 @@ def main(argv=None) -> int:
     try:
         a = build_parser().parse_args(args)
     except ArgError as e:
-        key = (args[0].replace("-", "_") if args and (args[0] in NEW_CMDS or args[0] in ("backtest", "scan", "walkforward")) else
+        key = (args[0].replace("-", "_") if args and (args[0] in NEW_CMDS or args[0] in ("backtest", "scan", "walkforward", "prob")) else
                PLAN_CMDS.get(args[0], "risk") if args else "risk")
         return _fail(codes.BAD_INPUT, f"Tham số không hợp lệ: {e}", want_json, key)
     if a.cmd in NEW_CMDS:
@@ -573,6 +653,8 @@ def main(argv=None) -> int:
         return _run_scan(a)
     if a.cmd == "walkforward":
         return _run_walkforward(a)
+    if a.cmd == "prob":
+        return _run_prob(a)
     h = Decimal(100)
     try:
         res = calc_lot(a.symbol, a.equity, a.peak, a.entry, a.sl, open_risk=a.open_risk,
